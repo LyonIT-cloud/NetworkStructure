@@ -1,4 +1,117 @@
 // =========================================================================
+// 0. Firebase 初始化、帳號登入驗證 (帳號 TOP -> IT@tw.topdgi.com) 與 Firestore 同步
+// =========================================================================
+const firebaseConfig = {
+    apiKey: "AIzaSyCJvsqA3i810AJcnn47EMlu4fut5DC5GVQ",
+    authDomain: "network-16fc8.firebaseapp.com",
+    projectId: "network-16fc8",
+    storageBucket: "network-16fc8.firebasestorage.app",
+    messagingSenderId: "228011929387",
+    appId: "1:228011929387:web:f3b09d7077793742009f6e"
+};
+
+let fbAuth = null;
+let fbDb = null;
+let unsubscribeFirestore = null;
+let isThreeInitialized = false;
+let isApplyingRemoteUpdate = false;
+
+try {
+    if (typeof firebase !== 'undefined') {
+        firebase.initializeApp(firebaseConfig);
+        fbAuth = firebase.auth();
+        fbDb = firebase.firestore();
+    }
+} catch (e) {
+    console.warn('Firebase 初始化異常:', e);
+}
+
+// 登入表單送出 (輸入 TOP 自動對應 IT@tw.topdgi.com)
+function handleSystemLogin(event) {
+    event.preventDefault();
+    const rawUser = document.getElementById('login-username').value.trim();
+    const password = document.getElementById('login-password').value;
+    const errEl = document.getElementById('login-error-msg');
+    const btn = document.getElementById('btn-login-submit');
+
+    if (!rawUser || !password) return;
+
+    const email = rawUser.toUpperCase() === 'TOP'
+        ? 'IT@tw.topdgi.com'
+        : (rawUser.includes('@') ? rawUser : `${rawUser}@tw.topdgi.com`);
+
+    errEl.classList.add('hidden');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 驗證中...';
+
+    fbAuth.signInWithEmailAndPassword(email, password)
+        .then(() => {
+            document.getElementById('login-password').value = '';
+        })
+        .catch((err) => {
+            errEl.classList.remove('hidden');
+            if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+                errEl.textContent = '帳號或密碼錯誤，請確認後再試（預設帳號為 TOP）';
+            } else if (err.code === 'auth/operation-not-allowed') {
+                errEl.textContent = '請先至 Firebase 控制台 Authentication 啟用「電子郵件/密碼」登入';
+            } else {
+                errEl.textContent = '登入失敗：' + err.message;
+            }
+        })
+        .finally(() => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> 登入系統';
+        });
+}
+
+function handleSystemLogout() {
+    if (!fbAuth) return;
+    if (unsubscribeFirestore) {
+        unsubscribeFirestore();
+        unsubscribeFirestore = null;
+    }
+    fbAuth.signOut();
+}
+
+function startFirestoreSync() {
+    if (!fbDb) return;
+    const docRef = fbDb.collection('dingzhuan_network').doc('main_building');
+
+    unsubscribeFirestore = docRef.onSnapshot((doc) => {
+        if (doc.exists) {
+            const data = doc.data();
+            if (data && Array.isArray(data.items) && Array.isArray(data.links)) {
+                isApplyingRemoteUpdate = true;
+                data.items.forEach(item => ensureSwitchPorts(item));
+                buildingState = {
+                    floors: Array.isArray(data.floors) ? data.floors : JSON.parse(JSON.stringify(DEFAULT_FLOOR_CONFIG)),
+                    items: data.items,
+                    links: data.links,
+                    bookings: Array.isArray(data.bookings) ? data.bookings : []
+                };
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(buildingState)); } catch (e) {}
+                if (isThreeInitialized) {
+                    renderFloorNavigationUI();
+                    rebuildFullScene();
+                    if (activeSwitchModalId) {
+                        const sw = buildingState.items.find(i => i.id === activeSwitchModalId);
+                        if (sw) renderSwitchPortModalContent(sw);
+                    }
+                    if (!document.getElementById('meeting-booking-modal').classList.contains('hidden')) {
+                        renderMeetingModalContent();
+                    }
+                }
+                isApplyingRemoteUpdate = false;
+            }
+        } else {
+            docRef.set(JSON.parse(JSON.stringify(buildingState))).catch(() => {});
+        }
+    }, (err) => {
+        console.warn('Firestore 同步權限或連線提示:', err.message);
+    });
+}
+
+// =========================================================================
 // 1. 樓層高度定義與全域資料狀態 (B1 + 1F ~ 5F，支援自訂樓層命名)
 // =========================================================================
 const DEFAULT_FLOOR_CONFIG = [
@@ -210,6 +323,11 @@ function persistState() {
     } catch (e) {
         console.error('儲存狀態失敗', e);
     }
+    if (fbDb && fbAuth && fbAuth.currentUser && !isApplyingRemoteUpdate) {
+        fbDb.collection('dingzhuan_network').doc('main_building')
+            .set(JSON.parse(JSON.stringify(buildingState)))
+            .catch(err => console.warn('雲端同步寫入失敗:', err.message));
+    }
 }
 
 function getFloorMeta(floorId) {
@@ -254,6 +372,7 @@ let activeSwitchModalId = null;
 // 3. 初始化 Three.js 場景
 // =========================================================================
 function initThree() {
+    if (isThreeInitialized) return;
     if (typeof THREE === 'undefined') {
         throw new Error('Three.js 載入失敗，請檢查網路連線');
     }
@@ -309,6 +428,9 @@ function initThree() {
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('keydown', onKeyDown);
+
+    isThreeInitialized = true;
+    animate();
 }
 
 function setupLights() {
@@ -2213,12 +2335,35 @@ function onWindowResize() {
     renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
+// =========================================================================
+// 14. 登入狀態監聽啟動入口
+// =========================================================================
 document.addEventListener('DOMContentLoaded', function () {
-    try {
-        initThree();
-        animate();
-    } catch (err) {
-        console.error('3D 場景初始化發生錯誤:', err);
-        showToast('場景載入異常：' + err.message, 'warning');
+    const authOverlay = document.getElementById('auth-gate-overlay');
+    const syncBadge = document.getElementById('cloud-sync-badge');
+
+    if (fbAuth) {
+        fbAuth.onAuthStateChanged((user) => {
+            if (user) {
+                if (authOverlay) authOverlay.classList.add('hidden');
+                if (syncBadge) syncBadge.classList.remove('hidden');
+                try {
+                    initThree();
+                    startFirestoreSync();
+                } catch (err) {
+                    console.error('3D 場景初始化發生錯誤:', err);
+                    showToast('場景載入異常：' + err.message, 'warning');
+                }
+            } else {
+                if (authOverlay) authOverlay.classList.remove('hidden');
+                if (syncBadge) syncBadge.classList.add('hidden');
+            }
+        });
+    } else {
+        try {
+            initThree();
+        } catch (err) {
+            console.error('3D 場景初始化發生錯誤:', err);
+        }
     }
 });
