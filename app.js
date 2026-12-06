@@ -2,7 +2,7 @@
 // 0. Firebase 初始化、帳號登入驗證 (帳號 TOP -> IT@tw.topdgi.com) 與 Firestore 同步
 // =========================================================================
 const firebaseConfig = {
-    apiKey: "AIzaSyCJvsqA3i810AJcnn47EMlu4fut5DC5GVQ",
+    apiKey: "AIzaSyCJvsqA3l810AJcnn47EMlu4fut5DC5GVQ",
     authDomain: "network-16fc8.firebaseapp.com",
     projectId: "network-16fc8",
     storageBucket: "network-16fc8.firebasestorage.app",
