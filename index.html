@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鼎顓電子</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter & Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- 自訂樣式表 -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- 3D 畫布與懸浮標籤容器 -->
+    <div id="canvas-container"></div>
+    <div id="labels-container" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- 全域提示訊息 Toast -->
+    <div id="toast-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg glass-panel border-sky-400/50 text-xs font-medium text-sky-200 shadow-xl transition-all duration-300 opacity-0 pointer-events-none flex items-center gap-2">
+        <i id="toast-icon" class="fa-solid fa-circle-info text-sky-400"></i>
+        <span id="toast-msg">提示訊息</span>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 頂部導覽列：品牌標題、搜尋列、樓層切換、視角控制 -->
+    <!-- ========================================== -->
+    <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- 品牌與全域搜尋 -->
+        <div class="glass-panel rounded-xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+            <div class="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0">
+                <i class="fa-solid fa-building-shield text-base"></i>
+            </div>
+            <div>
+                <h1 class="text-base font-bold text-white tracking-wider">鼎顓電子</h1>
+            </div>
+
+            <!-- 全域搜尋與篩選框 -->
+            <div class="relative w-44 sm:w-56">
+                <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input type="text" id="global-search-input" oninput="handleSearchInput(this.value)" onfocus="handleSearchInput(this.value)" placeholder="搜尋 IP / 設備名稱 / 部門 / 樓層..." class="w-full bg-slate-900/90 border border-slate-700 focus:border-sky-400 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none">
+                <button id="btn-clear-search" onclick="clearSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+                <div id="search-results-dropdown" class="hidden absolute left-0 right-0 top-full mt-1.5 glass-panel rounded-xl max-h-72 overflow-y-auto divide-y divide-slate-800 z-50 border border-slate-700"></div>
+            </div>
+        </div>
+
+        <!-- 樓層切換器 (B1 ~ 5F + 全棟透視 + 自訂樓層命名) -->
+        <div class="glass-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto overflow-x-auto max-w-full">
+            <button onclick="setFloorMode('ALL')" id="floor-btn-ALL" class="floor-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-indigo-600 text-white shadow">
+                <i class="fa-solid fa-layer-group"></i><span>全棟透視</span>
+            </button>
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+            <div id="floor-nav-buttons" class="flex items-center gap-1"></div>
+            <button onclick="openFloorRenameModal()" class="ml-1 px-2 py-1.5 rounded-lg text-xs font-medium text-amber-300 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1" title="自訂樓層名稱">
+                <i class="fa-solid fa-pen-to-square"></i><span class="hidden xl:inline">樓層命名</span>
+            </button>
+        </div>
+
+        <!-- 會議室預約、視角與資料備份操作 -->
+        <div class="glass-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto">
+            <button onclick="openMeetingModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 shadow" title="會議室線上開放預約登記">
+                <span class="w-2 h-2 rounded-full bg-lime-300 animate-pulse"></span>
+                <span>會議室預約</span>
+            </button>
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+            <button onclick="setCameraView('isometric')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 transition flex items-center gap-1" title="等角重置">
+                <i class="fa-solid fa-cube text-sky-400"></i><span class="hidden md:inline">等角</span>
+            </button>
+            <button onclick="setCameraView('top')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 transition flex items-center gap-1" title="平面俯視角">
+                <i class="fa-solid fa-border-all text-sky-400"></i><span class="hidden md:inline">俯視</span>
+            </button>
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+            <button onclick="exportJSON()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition flex items-center gap-1" title="匯出 JSON 備份">
+                <i class="fa-solid fa-download"></i><span class="hidden lg:inline">匯出</span>
+            </button>
+            <button onclick="document.getElementById('import-json-input').click()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-1" title="匯入 JSON 還原">
+                <i class="fa-solid fa-upload"></i><span class="hidden lg:inline">匯入</span>
+            </button>
+            <input type="file" id="import-json-input" accept=".json" class="hidden" onchange="importJSON(event)">
+        </div>
+    </header>
+
+    <!-- ========================================== -->
+    <!-- 左側面板：模組配置工具箱、連線模式、圖層控制 -->
+    <!-- ========================================== -->
+    <aside class="fixed left-3 top-20 bottom-11 z-20 w-64 max-w-[calc(100vw-1.5rem)] flex flex-col gap-2.5 pointer-events-none">
+        <div class="glass-panel rounded-xl p-3.5 pointer-events-auto overflow-y-auto flex-1">
+            <div class="flex items-center justify-between mb-2">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-toolbox text-sky-400"></i> 模組配置工具箱
+                </h2>
+                <span id="active-floor-badge" class="px-2 py-0.5 text-[10px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 rounded">全棟模式</span>
+            </div>
+
+            <!-- 操作模式切換：選取/拖曳 vs 連線編輯 -->
+            <div class="grid grid-cols-2 gap-1.5 bg-slate-900/80 p-1 rounded-lg border border-slate-800 mb-3">
+                <button id="mode-btn-select" onclick="setEditorMode('select')" class="py-1.5 px-2 rounded-md text-xs font-semibold bg-sky-600 text-white shadow transition flex items-center justify-center gap-1">
+                    <i class="fa-solid fa-arrow-pointer"></i> 選取/拖曳
+                </button>
+                <button id="mode-btn-connect" onclick="setEditorMode('connect')" class="py-1.5 px-2 rounded-md text-xs font-medium text-slate-300 hover:text-white transition flex items-center justify-center gap-1">
+                    <i class="fa-solid fa-diagram-project"></i> 連線編輯
+                </button>
+            </div>
+
+            <!-- 連線模式專屬設定 -->
+            <div id="connect-mode-panel" class="hidden mb-3 p-2.5 rounded-lg bg-sky-950/50 border border-sky-500/40 text-xs space-y-2">
+                <div class="font-semibold text-sky-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-circle-nodes"></i> 手動建立網路連線
+                </div>
+                <p id="connect-step-hint" class="text-[11px] text-slate-300 leading-relaxed">
+1. 請在 3D 畫面點擊<strong>第一台設備</strong>作為起點。
+                </p>
+                <div>
+                    <label class="text-[10px] text-slate-400 block mb-1">連線線材類型：</label>
+                    <select id="new-link-type" class="form-input">
+                        <option value="fiber">10G 垂直/骨幹光纖 (Fiber)</option>
+                        <option value="cat6" selected>Cat6 乙太網路線 (1Gbps)</option>
+                        <option value="wifi">Wi-Fi 6 無線橋接/連線</option>
+                    </select>
+                </div>
+                <button onclick="cancelConnectSelection()" class="w-full py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300">重置選取起點</button>
+            </div>
+
+            <!-- 放置新模組按鈕群 -->
+            <div id="toolbox-items-section">
+                <p class="text-[11px] text-slate-400 mb-2">點擊模組後，在 3D 地板點擊放置（全棟模式下請先切換至單一樓層）：</p>
+
+                <!-- 網路核心與終端設備 -->
+                <div class="text-[10px] font-bold text-sky-400 uppercase tracking-wider mb-1.5">網路核心與終端設備</div>
+                <div class="grid grid-cols-2 gap-1.5 mb-2">
+                    <button onclick="startPlacingModule('rack')" data-tool="rack" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2">
+                        <i class="fa-solid fa-server text-amber-400 text-xs w-4 text-center"></i>
+                        <span class="text-xs text-slate-200">機櫃 Rack</span>
+                    </button>
+                    <button onclick="startPlacingModule('firewall')" data-tool="firewall" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2">
+                        <i class="fa-solid fa-shield-halved text-rose-400 text-xs w-4 text-center"></i>
+                        <span class="text-xs text-slate-200">SonicWall</span>
+                    </button>
+                    <button onclick="startPlacingModule('switch')" data-tool="switch" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2">
+                        <i class="fa-solid fa-network-wired text-sky-400 text-xs w-4 text-center"></i>
+                        <span class="text-xs text-slate-200">Hub 交換器</span>
+                    </button>
+                    <button onclick="startPlacingModule('ap')" data-tool="ap" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2">
+                        <i class="fa-solid fa-wifi text-emerald-400 text-xs w-4 text-center"></i>
+                        <span class="text-xs text-slate-200">AP 分享器</span>
+                    </button>
+                    <button onclick="startPlacingModule('pc')" data-tool="pc" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2">
+                        <i class="fa-solid fa-desktop text-blue-300 text-xs w-4 text-center"></i>
+                        <span class="text-xs text-slate-200">桌上型電腦</span>
+                    </button>
+                    <button onclick="startPlacingModule('laptop')" data-tool="laptop" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2">
+                        <i class="fa-solid fa-laptop text-teal-300 text-xs w-4 text-center"></i>
+                        <span class="text-xs text-slate-200">筆記型電腦</span>
+                    </button>
+                </div>
+
+                <!-- 新增 Hub 交換器預設孔位選擇 -->
+                <div class="mb-3 px-2 py-1.5 rounded-lg bg-slate-900/75 border border-slate-800 flex items-center justify-between gap-2">
+                    <span class="text-[11px] text-slate-400 shrink-0">新增 Hub 孔位：</span>
+                    <select id="default-switch-ports" class="bg-slate-800 border border-slate-700 rounded px-2 py-0.5 text-[11px] text-sky-300 focus:outline-none">
+                        <option value="12">12 孔位</option>
+                        <option value="24" selected>24 孔位</option>
+                        <option value="48">48 孔位</option>
+                    </select>
+                </div>
+
+                <!-- 空間隔間與辦公家具 -->
+                <div class="text-[10px] font-bold text-indigo-400 uppercase tracking-wider mb-1.5">空間隔間與辦公家具</div>
+                <div class="grid grid-cols-1 gap-1.5 mb-3">
+                    <button onclick="startPlacingModule('desk_cluster')" data-tool="desk_cluster" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2.5">
+                        <i class="fa-solid fa-table-cells-large text-indigo-300 text-xs w-4 text-center"></i>
+                        <div>
+                            <div class="text-xs text-slate-200">四人辦公桌組 (Desk Cluster)</div>
+                            <div class="text-[10px] text-slate-400">含隔板與網路資訊座</div>
+                        </div>
+                    </button>
+                    <button onclick="startPlacingModule('meeting_room')" data-tool="meeting_room" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-emerald-600/50 text-left transition flex items-center gap-2.5">
+                        <i class="fa-solid fa-users-rectangle text-emerald-300 text-xs w-4 text-center"></i>
+                        <div>
+                            <div class="text-xs text-emerald-200">會議室模組 (含燈號預約)</div>
+                            <div class="text-[10px] text-slate-400">使用中亮綠燈 / 結束改回黃燈</div>
+                        </div>
+                    </button>
+                    <button onclick="startPlacingModule('wall')" data-tool="wall" class="tool-btn p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-left transition flex items-center gap-2.5">
+                        <i class="fa-solid fa-border-none text-slate-300 text-xs w-4 text-center"></i>
+                        <div>
+                            <div class="text-xs text-slate-200">隔間牆模組 (Partition Wall)</div>
+                            <div class="text-[10px] text-slate-400">可旋轉與調整長度之玻璃隔間</div>
+                        </div>
+                    </button>
+                </div>
+
+                <button id="btn-cancel-place" onclick="cancelPlacingModule()" class="hidden w-full py-1.5 px-3 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-medium transition mb-3">
+                    <i class="fa-solid fa-xmark mr-1"></i> 取消放置模式 (ESC)
+                </button>
+            </div>
+
+            <hr class="border-slate-700/70 my-2.5">
+
+            <!-- 圖層顯示開關 -->
+            <div class="space-y-2 text-xs">
+                <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">圖層顯示與輔助</div>
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="text-slate-300">顯示網路連線與封包</span>
+                    <input type="checkbox" id="toggle-cables" checked onchange="toggleLayer('cables', this.checked)" class="w-3.5 h-3.5 accent-sky-500 rounded cursor-pointer">
+                </label>
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="text-slate-300">顯示設備懸浮標籤</span>
+                    <input type="checkbox" id="toggle-labels" checked onchange="toggleLayer('labels', this.checked)" class="w-3.5 h-3.5 accent-sky-500 rounded cursor-pointer">
+                </label>
+                <label class="flex items-center justify-between cursor-pointer">
+                    <span class="text-slate-300">顯示空間隔間與會議室</span>
+                    <input type="checkbox" id="toggle-walls" checked onchange="toggleLayer('walls', this.checked)" class="w-3.5 h-3.5 accent-sky-500 rounded cursor-pointer">
+                </label>
+                <div class="pt-1">
+                    <button onclick="resetDefaultData()" class="w-full py-1.5 px-2 rounded bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 border border-slate-700 text-[11px] transition">
+                        <i class="fa-solid fa-arrow-rotate-left mr-1"></i> 重置為原廠六層樓預設配置
+                    </button>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ========================================== -->
+    <!-- 右側面板：設備與空間模組詳細資料 CRUD 編輯器 -->
+    <!-- ========================================== -->
+    <aside id="device-detail-panel" class="fixed right-3 top-20 bottom-11 z-20 w-80 sm:w-88 max-w-[calc(100vw-1.5rem)] glass-panel rounded-xl p-4 transition-all duration-300 translate-x-[120%] opacity-0 pointer-events-auto flex flex-col">
+        <!-- 面板標頭 -->
+        <div class="flex items-center justify-between pb-2.5 border-b border-slate-700/80 shrink-0">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400">
+                    <i id="detail-header-icon" class="fa-solid fa-server"></i>
+                </div>
+                <div>
+                    <h3 id="detail-header-title" class="font-bold text-white text-sm">設備資產詳細資料</h3>
+                    <p id="detail-header-sub" class="text-[11px] text-slate-400">可直接在下方修改並儲存</p>
+                </div>
+            </div>
+            <button onclick="closeDetailPanel()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <!-- 空間方位微調工具列 -->
+        <div class="mt-2.5 p-2 rounded-lg bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-1.5 shrink-0">
+            <button onclick="rotateSelectedObject(90)" class="flex-1 py-1.5 px-2 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition flex items-center justify-center gap-1" title="順時針旋轉 90 度">
+                <i class="fa-solid fa-rotate-right text-sky-400"></i> 旋轉 90°
+            </button>
+            <button onclick="scaleSelectedObject(1.15)" class="py-1.5 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition" title="放大尺寸">
+                <i class="fa-solid fa-up-right-and-down-left-from-center text-indigo-400"></i>
+            </button>
+            <button onclick="scaleSelectedObject(0.87)" class="py-1.5 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition" title="縮小尺寸">
+                <i class="fa-solid fa-down-left-and-up-right-to-center text-indigo-400"></i>
+            </button>
+            <button onclick="deleteSelectedObject()" class="py-1.5 px-2.5 rounded bg-rose-950/70 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-xs transition" title="刪除此物件">
+                <i class="fa-solid fa-trash-can"></i>
+            </button>
+        </div>
+
+        <!-- 會議室專用：即時燈號控制與線上預約登記 -->
+        <div id="meeting-room-control-box" class="hidden mt-2.5 p-2.5 rounded-lg bg-slate-900/90 border border-emerald-500/40 space-y-2 shrink-0">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-lightbulb"></i> 會議室即時燈號狀態
+                </span>
+                <span id="mr-detail-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">🟡 空閒中 (黃燈)</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-xs">
+                <button type="button" onclick="toggleMeetingRoomUsage(document.getElementById('edit-id').value, true)" class="py-1.5 px-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">
+                    🟢 開始使用 (綠燈)
+                </button>
+                <button type="button" onclick="toggleMeetingRoomUsage(document.getElementById('edit-id').value, false)" class="py-1.5 px-2 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold transition">
+                    🟡 結束會議 (黃燈)
+                </button>
+            </div>
+            <button type="button" onclick="openMeetingModal(document.getElementById('edit-id').value)" class="w-full py-1.5 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-600 text-xs font-medium transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-calendar-check"></i> 開啟此會議室線上預約登記表
+            </button>
+        </div>
+
+        <!-- 表單捲動區 -->
+        <form id="asset-edit-form" onsubmit="saveAssetDetails(event)" class="mt-3 space-y-2.5 overflow-y-auto flex-1 pr-1 text-xs">
+            <input type="hidden" id="edit-id">
+
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="text-[11px] text-slate-400 block mb-0.5">設備/模組名稱 *</label>
+                    <input type="text" id="edit-name" required class="form-input">
+                </div>
+                <div>
+                    <label class="text-[11px] text-slate-400 block mb-0.5">資產編號 (Asset ID)</label>
+                    <input type="text" id="edit-assetId" placeholder="例: IT-2026-001" class="form-input font-mono">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="text-[11px] text-slate-400 block mb-0.5">所屬樓層</label>
+                    <select id="edit-floor" class="form-input"></select>
+                </div>
+                <div>
+                    <label class="text-[11px] text-slate-400 block mb-0.5">區域/隔間位置</label>
+                    <input type="text" id="edit-zone" placeholder="例: 研發部 A 區" class="form-input">
+                </div>
+            </div>
+
+            <!-- 網路設備專屬欄位 -->
+            <div id="network-fields-group" class="space-y-2.5 pt-1 border-t border-slate-800">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[11px] text-slate-400 block mb-0.5">運行狀態</label>
+                        <select id="edit-status" class="form-input">
+                            <option value="online">🟢 正常連線 (Online)</option>
+                            <option value="maintenance">🟡 維護中 (Maintenance)</option>
+                            <option value="offline">🔴 異常離線 (Offline)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-[11px] text-slate-400 block mb-0.5">設備型號/類型</label>
+                        <input type="text" id="edit-deviceType" class="form-input">
+                    </div>
+                </div>
+
+                <!-- Hub 交換器專屬：孔位規格與展開配置面板按鈕 -->
+                <div id="switch-port-panel-trigger" class="hidden p-2.5 rounded-lg bg-sky-950/60 border border-sky-500/40 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-semibold text-sky-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-ethernet"></i> Hub 孔位規格
+                        </span>
+                        <select id="edit-portCount" onchange="changeSwitchPortCount(this.value)" class="bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-[11px] text-white">
+                            <option value="12">12 孔位</option>
+                            <option value="24">24 孔位</option>
+                            <option value="48">48 孔位</option>
+                        </select>
+                    </div>
+                    <button type="button" onclick="openSwitchPortModal(document.getElementById('edit-id').value)" class="w-full py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition flex items-center justify-center gap-1.5 shadow">
+                        <i class="fa-solid fa-table-cells"></i> 展開孔位配置面板圖
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[11px] text-slate-400 block mb-0.5">IP 位址</label>
+                        <input type="text" id="edit-ip" placeholder="10.3.x.x" class="form-input font-mono">
+                    </div>
+                    <div>
+                        <label class="text-[11px] text-slate-400 block mb-0.5">VLAN 網段</label>
+                        <input type="text" id="edit-vlan" placeholder="VLAN 60" class="form-input">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="text-[11px] text-slate-400 block mb-0.5">MAC 位址</label>
+                        <input type="text" id="edit-mac" placeholder="00:1B:44:..." class="form-input font-mono">
+                    </div>
+                    <div>
+                        <label class="text-[11px] text-slate-400 block mb-0.5">使用部門 / 負責人</label>
+                        <input type="text" id="edit-owner" placeholder="資訊部" class="form-input">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="text-[11px] text-slate-400 block mb-0.5">上行設備與埠號 (Uplink)</label>
+                    <input type="text" id="edit-uplink" placeholder="B1-Core-Rack-01 (Port 12)" class="form-input">
+                </div>
+
+                <!-- 已連接之網路線清單 -->
+                <div>
+                    <label class="text-[11px] text-slate-400 block mb-1">此設備連接的網路線</label>
+                    <div id="edit-connections-list" class="space-y-1 bg-slate-900/90 p-2 rounded-lg border border-slate-800 max-h-24 overflow-y-auto text-[11px]">
+                        <span class="text-slate-500">無連接線</span>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <label class="text-[11px] text-slate-400 block mb-0.5">備註說明 / 硬體規格</label>
+                <textarea id="edit-notes" rows="2" class="form-input resize-none" placeholder="輸入連接埠分配、保固日期或備註..."></textarea>
+            </div>
+
+            <div class="pt-2 flex gap-2 sticky bottom-0 bg-[#0d1424] pb-1">
+                <button type="submit" class="flex-1 py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition flex items-center justify-center gap-1.5 shadow-lg">
+                    <i class="fa-solid fa-floppy-disk"></i> 儲存變更
+                </button>
+                <button type="button" onclick="focusDeviceById(document.getElementById('edit-id').value)" class="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition" title="鏡頭聚焦">
+                    <i class="fa-solid fa-crosshairs"></i>
+                </button>
+            </div>
+        </form>
+    </aside>
+
+    <!-- ========================================== -->
+    <!-- 底部狀態列：全棟在線統計、會議室狀態與各樓層設備數量 -->
+    <!-- ========================================== -->
+    <footer class="fixed bottom-2 left-3 right-3 z-20 glass-panel rounded-xl px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 pointer-events-auto">
+        <div class="flex items-center gap-4">
+            <span class="flex items-center gap-1.5"><span class="status-dot status-online"></span>正常連線: <strong id="stat-online" class="text-emerald-400">0</strong></span>
+            <span class="flex items-center gap-1.5"><span class="status-dot status-maintenance"></span>維護中: <strong id="stat-maint" class="text-amber-400">0</strong></span>
+            <span class="flex items-center gap-1.5"><span class="status-dot status-offline"></span>異常離線: <strong id="stat-offline" class="text-rose-400">0</strong></span>
+            <span class="text-slate-600 hidden sm:inline">|</span>
+            <span id="stat-meetings-bar" class="hidden sm:inline text-emerald-300">會議室: 0 使用中(綠燈)</span>
+        </div>
+        <div id="floor-counts-bar" class="hidden md:flex items-center gap-3 text-slate-400"></div>
+    </footer>
+
+    <!-- ========================================== -->
+    <!-- 交換器 / Hub 機櫃外貼 VLAN 與設備配置表彈窗 -->
+    <!-- ========================================== -->
+    <div id="switch-port-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+        <div class="bg-slate-100 text-slate-900 rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border-2 border-slate-400 overflow-hidden">
+            <!-- 頂部標頭列 -->
+            <div class="bg-white px-5 py-3.5 border-b border-slate-300 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="px-2.5 py-1 rounded bg-orange-600 text-white font-extrabold text-sm tracking-wide">鼎顓電子</div>
+                    <div>
+                        <h2 id="sw-modal-title" class="text-base sm:text-lg font-extrabold text-slate-900 leading-tight">Hub 交換器 (24埠) - 機櫃外貼 VLAN 與設備配置表</h2>
+                        <p id="sw-modal-subtitle" class="text-xs text-slate-500">點擊上方實體孔位方塊可快速跳轉編輯對應埠位；修改後即時自動儲存</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="text-xs font-semibold text-slate-600">切換孔位數：</label>
+                    <select id="sw-modal-port-select" onchange="changeSwitchPortCount(this.value)" class="bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-sky-500">
+                        <option value="12">12 孔位</option>
+                        <option value="24">24 孔位</option>
+                        <option value="48">48 孔位</option>
+                    </select>
+                    <button onclick="closeSwitchPortModal()" class="ml-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition flex items-center gap-1">
+                        <i class="fa-solid fa-xmark"></i> 關閉
+                    </button>
+                </div>
+            </div>
+
+            <!-- 捲動內容區：實體面板圖 + VLAN 圖例 + 可編輯表格 -->
+            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 bg-slate-50">
+                <!-- 1. 實體 RJ45 雙排面板視覺圖 -->
+                <div class="bg-white p-3.5 rounded-xl border-2 border-slate-800 shadow-sm overflow-x-auto">
+                    <div id="sw-visual-panel-grid" class="min-w-[640px]"></div>
+                </div>
+
+                <!-- 2. 圖例說明 (Legend) -->
+                <div class="bg-white p-3 rounded-xl border border-slate-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="font-bold text-slate-700">圖例說明 (Legend)：</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-emerald-400 border border-slate-600 inline-block"></span>VLAN 60 — 辦公區域</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-sky-400 border border-slate-600 inline-block"></span>VLAN 172 — 研發/工程</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-orange-400 border border-slate-600 inline-block"></span>VLAN 200 — 門禁/監控</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-purple-400 border border-slate-600 inline-block"></span>VLAN 230 — 產線專用網段</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3.5 h-3.5 rounded bg-slate-300 border border-slate-600 inline-block"></span>VLAN 1 — 主幹線 / SFP+</span>
+                    </div>
+                </div>
+
+                <!-- 3. 各孔位詳細設定與連接設備表格 -->
+                <div class="bg-white rounded-xl border border-slate-300 overflow-hidden shadow-sm">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="bg-slate-200 text-slate-800 border-b border-slate-300 font-bold">
+                                    <th class="py-2 px-3 w-16 text-center border-r border-slate-300">孔位</th>
+                                    <th class="py-2 px-3 w-36 border-r border-slate-300">VLAN</th>
+                                    <th class="py-2 px-3 border-r border-slate-300">連接設備與用途 (可靈活調整)</th>
+                                    <th class="py-2 px-3 w-40 border-r border-slate-300">IP 位址</th>
+                                    <th class="py-2 px-2 w-14 text-center">重點</th>
+                                </tr>
+                            </thead>
+                            <tbody id="sw-ports-table-body" class="divide-y divide-slate-200"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 樓層命名自訂設定視窗                         -->
+    <!-- ========================================== -->
+    <div id="floor-rename-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div class="glass-panel rounded-2xl w-full max-w-xl p-5 border border-slate-600 text-slate-100 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-4">
+                <div>
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-pen-to-square text-amber-400"></i> 自訂樓層命名
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">更改後將即時同步於頂部樓層列、3D 地板標牌與設備選單</p>
+                </div>
+                <button onclick="closeFloorRenameModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="floor-rename-inputs-list" class="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1"></div>
+            <div class="mt-4 pt-3 border-t border-slate-700 flex justify-end gap-2 text-xs">
+                <button type="button" onclick="closeFloorRenameModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">取消</button>
+                <button type="button" onclick="saveFloorNames()" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold shadow">儲存樓層名稱</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 會議室線上開放預約登記系統彈窗               -->
+    <!-- ========================================== -->
+    <div id="meeting-booking-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div class="glass-panel rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-emerald-500/40 text-slate-100 shadow-2xl">
+            <div class="px-5 py-3.5 bg-slate-900/90 border-b border-slate-700 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-400">
+                        <i class="fa-solid fa-calendar-check"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-white">鼎顓電子 — 會議室線上開放預約登記</h3>
+                        <p class="text-xs text-slate-400">使用中 3D 會議室保持 <span class="text-emerald-400 font-bold">🟢 綠燈</span>，會議結束改回 <span class="text-amber-300 font-bold">🟡 黃燈</span></p>
+                    </div>
+                </div>
+                <button onclick="closeMeetingModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+                <!-- 1. 全棟會議室即時狀態與燈號切換卡片 -->
+                <div>
+                    <div class="text-xs font-bold text-slate-300 mb-2">全棟會議室即時狀態一覽</div>
+                    <div id="meeting-rooms-status-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+                </div>
+
+                <!-- 2. 新增線上預約登記表單 -->
+                <form onsubmit="submitMeetingBooking(event)" class="bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 space-y-3 text-xs">
+                    <div class="font-bold text-sky-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-plus-circle"></i> 新增線上預約登記
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="text-[11px] text-slate-400 block mb-1">選擇會議室 *</label>
+                            <select id="bk-room-select" required class="form-input"></select>
+                        </div>
+                        <div>
+                            <label class="text-[11px] text-slate-400 block mb-1">會議主題 / 用途 *</label>
+                            <input type="text" id="bk-topic" required placeholder="例：週會 / 產線檢討 / 客戶視訊" class="form-input">
+                        </div>
+                        <div>
+                            <label class="text-[11px] text-slate-400 block mb-1">預約人與部門 *</label>
+                            <input type="text" id="bk-applicant" required placeholder="例：林經理 (研發部)" class="form-input">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="text-[11px] text-slate-400 block mb-1">開始時間 *</label>
+                                <input type="time" id="bk-start-time" required class="form-input">
+                            </div>
+                            <div>
+                                <label class="text-[11px] text-slate-400 block mb-1">結束時間 *</label>
+                                <input type="time" id="bk-end-time" required class="form-input">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label class="flex items-center gap-2 cursor-pointer text-emerald-300">
+                            <input type="checkbox" id="bk-start-immediately" checked class="accent-emerald-500 rounded">
+                            <span>登記後立即開始會議（3D 會議室亮綠燈）</span>
+                        </label>
+                        <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow transition">
+                            確認預約登記
+                        </button>
+                    </div>
+                </form>
+
+                <!-- 3. 預約登記清單 -->
+                <div>
+                    <div class="text-xs font-bold text-slate-300 mb-2">線上預約登記紀錄</div>
+                    <div class="bg-slate-900/85 border border-slate-700 rounded-xl overflow-hidden">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-slate-800 text-slate-300">
+                                    <tr>
+                                        <th class="py-2 px-3">會議室</th>
+                                        <th class="py-2 px-3">時段</th>
+                                        <th class="py-2 px-3">會議主題</th>
+                                        <th class="py-2 px-3">預約人</th>
+                                        <th class="py-2 px-3">狀態</th>
+                                        <th class="py-2 px-3 text-right">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bk-records-tbody" class="divide-y divide-slate-800"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 主程式邏輯 -->
+    <script src="app.js"></script>
+</body>
+</html>
