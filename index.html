@@ -13,10 +13,52 @@
     <!-- Three.js r128 & OrbitControls -->
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Firebase SDK (Compat v10) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <!-- 自訂樣式表 -->
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
+    <!-- ========================================== -->
+    <!-- 登入驗證畫面 (未登入前鎖定主畫面)             -->
+    <!-- ========================================== -->
+    <div id="auth-gate-overlay" class="fixed inset-0 z-[100] bg-[#070b14] flex items-center justify-center p-4">
+        <div class="glass-panel rounded-2xl w-full max-w-sm p-6 border border-sky-500/40 shadow-2xl space-y-5">
+            <div class="flex flex-col items-center text-center gap-2">
+                <div class="w-12 h-12 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shadow-lg">
+                    <i class="fa-solid fa-building-shield text-xl"></i>
+                </div>
+                <h2 class="text-xl font-bold text-white tracking-wider">鼎顓電子</h2>
+                <p class="text-xs text-slate-400">內部系統存取驗證，請輸入授權帳號與密碼</p>
+            </div>
+
+            <form onsubmit="handleSystemLogin(event)" class="space-y-3.5 text-xs">
+                <div>
+                    <label class="text-slate-300 font-semibold block mb-1">登入帳號</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-user absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="text" id="login-username" value="TOP" required autocomplete="username" placeholder="請輸入帳號 (例: TOP)" class="form-input pl-9 py-2 text-sm font-semibold tracking-wide">
+                    </div>
+                </div>
+                <div>
+                    <label class="text-slate-300 font-semibold block mb-1">登入密碼</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-lock absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                        <input type="password" id="login-password" required autocomplete="current-password" placeholder="請輸入密碼" class="form-input pl-9 py-2 text-sm">
+                    </div>
+                </div>
+
+                <div id="login-error-msg" class="hidden p-2 rounded-lg bg-rose-950/80 border border-rose-500/50 text-rose-300 text-[11px] text-center"></div>
+
+                <button type="submit" id="btn-login-submit" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm shadow-lg transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-right-to-bracket"></i> 登入系統
+                </button>
+            </form>
+        </div>
+    </div>
 
     <!-- 3D 畫布與懸浮標籤容器 -->
     <div id="canvas-container"></div>
@@ -64,7 +106,7 @@
             </button>
         </div>
 
-        <!-- 會議室預約、視角與資料備份操作 -->
+        <!-- 會議室預約、視角、資料備份與登出操作 -->
         <div class="glass-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto">
             <button onclick="openMeetingModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 shadow" title="會議室線上開放預約登記">
                 <span class="w-2 h-2 rounded-full bg-lime-300 animate-pulse"></span>
@@ -85,6 +127,10 @@
                 <i class="fa-solid fa-upload"></i><span class="hidden lg:inline">匯入</span>
             </button>
             <input type="file" id="import-json-input" accept=".json" class="hidden" onchange="importJSON(event)">
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
+            <button onclick="handleSystemLogout()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition flex items-center gap-1" title="登出系統">
+                <i class="fa-solid fa-right-from-bracket"></i><span class="hidden lg:inline">登出</span>
+            </button>
         </div>
     </header>
 
@@ -408,6 +454,7 @@
             <span class="flex items-center gap-1.5"><span class="status-dot status-offline"></span>異常離線: <strong id="stat-offline" class="text-rose-400">0</strong></span>
             <span class="text-slate-600 hidden sm:inline">|</span>
             <span id="stat-meetings-bar" class="hidden sm:inline text-emerald-300">會議室: 0 使用中(綠燈)</span>
+            <span id="cloud-sync-badge" class="hidden md:inline-flex items-center gap-1 text-sky-400"><i class="fa-solid fa-cloud"></i> 雲端已連線</span>
         </div>
         <div id="floor-counts-bar" class="hidden md:flex items-center gap-3 text-slate-400"></div>
     </footer>
