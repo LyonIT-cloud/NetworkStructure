@@ -107,12 +107,14 @@ function startFirestoreSync() {
                     floorZones: Array.isArray(data.floorZones) ? data.floorZones : [],
                     items: data.items,
                     links: data.links,
-                    bookings: Array.isArray(data.bookings) ? data.bookings : []
+                    bookings: Array.isArray(data.bookings) ? data.bookings : [],
+                    supportTickets: Array.isArray(data.supportTickets) ? data.supportTickets : []
                 };
                 try { localStorage.setItem(STORAGE_KEY, JSON.stringify(buildingState)); } catch (e) {}
                 if (isThreeInitialized) {
                     renderFloorNavigationUI();
                     renderFloorZonesList();
+                    updateSupportBadgeAndModal();
                     rebuildFullScene();
                     if (activeSwitchModalId) {
                         const sw = buildingState.items.find(i => i.id === activeSwitchModalId);
@@ -316,7 +318,8 @@ function createDefaultBuildingData() {
         floorZones: [],
         items,
         links,
-        bookings
+        bookings,
+        supportTickets: []
     };
 }
 
@@ -337,6 +340,9 @@ function loadInitialState() {
                 }
                 if (!Array.isArray(parsed.bookings)) {
                     parsed.bookings = [];
+                }
+                if (!Array.isArray(parsed.supportTickets)) {
+                    parsed.supportTickets = [];
                 }
                 return parsed;
             }
@@ -497,7 +503,7 @@ function removeFloorZone(zoneId) {
     showToast('已移除該擴充區域');
 }
 
-// 點擊區域將鏡頭畫面帶到該區域
+// 點擊區域方格或立牌將鏡頭畫面帶到該區域
 function focusFloorZone(zoneId) {
     if (zoneId === 'CENTER') {
         const targetFloor = currentFloorMode === 'ALL' ? '1F' : currentFloorMode;
@@ -554,16 +560,211 @@ function renderFloorZonesList() {
     }
 
     listEl.innerHTML = zones.map(z => `
-        <div class="flex items-center justify-between gap-1 bg-slate-950/85 px-1.5 py-1 rounded border border-slate-700/80 text-[10px]">
-            <button type="button" onclick="focusFloorZone('${z.id}')" class="text-sky-400 hover:text-sky-300 px-1 shrink-0" title="點擊把鏡頭帶到「${escapeHtml(z.name)}」">
-                <i class="fa-solid fa-crosshairs"></i>
+        <div class="flex items-center justify-between gap-1 bg-slate-950/85 hover:bg-slate-900 px-1.5 py-1 rounded border border-slate-700/80 text-[10px]">
+            <button type="button" onclick="focusFloorZone('${z.id}')" class="px-1.5 py-0.5 rounded bg-sky-950/90 hover:bg-sky-700 text-sky-300 hover:text-white border border-sky-700/60 shrink-0 transition" title="點擊把鏡頭帶到「${escapeHtml(z.name)}」">
+                <i class="fa-solid fa-location-crosshairs"></i>
             </button>
-            <input type="text" value="${escapeHtml(z.name)}" onchange="renameFloorZone('${z.id}', this.value)" ondblclick="focusFloorZone('${z.id}')" class="bg-transparent text-slate-200 focus:bg-slate-900 focus:px-1 rounded focus:text-white focus:outline-none truncate flex-1 font-medium" title="輸入可獨立命名；點擊左側準心可跳轉鏡頭">
+            <input type="text" value="${escapeHtml(z.name)}" onchange="renameFloorZone('${z.id}', this.value)" class="bg-transparent text-slate-200 focus:bg-slate-900 focus:px-1 rounded focus:text-white focus:outline-none truncate flex-1 font-medium" title="輸入可獨立修改此區域名稱">
             <button type="button" onclick="removeFloorZone('${z.id}')" class="text-rose-400 hover:text-rose-300 px-1 shrink-0" title="刪除此區域">
                 <i class="fa-solid fa-trash-can"></i>
             </button>
         </div>
     `).join('');
+}
+
+// =========================================================================
+// 1-C. 桌上型電腦使用者舉手回報問題與 IT 端接收中心
+// =========================================================================
+if (!Array.isArray(buildingState.supportTickets)) {
+    buildingState.supportTickets = [];
+}
+
+function getActiveTicketForDevice(deviceId) {
+    return (buildingState.supportTickets || []).find(t => t.deviceId === deviceId && t.status === 'open') || null;
+}
+
+function updatePcRaiseHandUI(item) {
+    const box = document.getElementById('pc-raise-hand-box');
+    if (!box) return;
+
+    if (!item || item.category !== 'pc') {
+        box.classList.add('hidden');
+        return;
+    }
+
+    box.classList.remove('hidden');
+    const activeTicket = getActiveTicketForDevice(item.id);
+    const badge = document.getElementById('pc-hand-status-badge');
+
+    if (activeTicket) {
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/25 text-rose-200 border border-rose-500/50 animate-pulse';
+        badge.textContent = `✋ 舉手中 (${activeTicket.userName})`;
+        document.getElementById('hand-user-name').value = activeTicket.userName || '';
+        document.getElementById('hand-user-ext').value = activeTicket.userExt || '';
+        document.getElementById('hand-issue-point').value = activeTicket.issuePoint || '';
+        document.getElementById('hand-issue-detail').value = activeTicket.issueDetail || '';
+    } else {
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600';
+        badge.textContent = '未舉手';
+        document.getElementById('hand-issue-point').value = '';
+        document.getElementById('hand-issue-detail').value = '';
+    }
+}
+
+function submitPcRaiseHand(event) {
+    event.preventDefault();
+    const deviceId = document.getElementById('edit-id').value;
+    const pcItem = buildingState.items.find(i => i.id === deviceId && i.category === 'pc');
+    if (!pcItem) {
+        showToast('請先選取一台桌上型電腦再進行舉手回報', 'warning');
+        return;
+    }
+
+    const userName = document.getElementById('hand-user-name').value.trim();
+    const userExt = document.getElementById('hand-user-ext').value.trim();
+    const issuePoint = document.getElementById('hand-issue-point').value.trim();
+    const issueDetail = document.getElementById('hand-issue-detail').value.trim();
+
+    if (!userName || !issuePoint) return;
+
+    // 若該桌電已有未結案舉手，更新為最新問題點
+    const existing = getActiveTicketForDevice(deviceId);
+    if (existing) {
+        existing.userName = userName;
+        existing.userExt = userExt;
+        existing.issuePoint = issuePoint;
+        existing.issueDetail = issueDetail;
+        existing.updatedAt = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+    } else {
+        buildingState.supportTickets.unshift({
+            id: `tkt-${Date.now()}`,
+            deviceId: pcItem.id,
+            deviceName: pcItem.name,
+            floor: pcItem.floor,
+            zone: pcItem.zone || '',
+            ip: pcItem.ip || '',
+            userName,
+            userExt,
+            issuePoint,
+            issueDetail,
+            status: 'open',
+            createdAt: new Date().toLocaleTimeString('zh-TW', { hour12: false })
+        });
+    }
+
+    persistState();
+    updateSupportBadgeAndModal();
+    updatePcRaiseHandUI(pcItem);
+    rebuildFullScene();
+    selectItem(pcItem.id);
+    showToast(`已送出舉手通知！IT 端已收到「${userName}」於 ${pcItem.name} 的問題：${issuePoint}`);
+}
+
+function resolvePcHandByDevice(deviceId) {
+    let changed = false;
+    (buildingState.supportTickets || []).forEach(t => {
+        if (t.deviceId === deviceId && t.status === 'open') {
+            t.status = 'resolved';
+            t.resolvedAt = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+            changed = true;
+        }
+    });
+    if (!changed) return;
+    persistState();
+    updateSupportBadgeAndModal();
+    rebuildFullScene();
+    const item = buildingState.items.find(i => i.id === deviceId);
+    if (item && selectedItemId === deviceId) {
+        selectItem(deviceId);
+    }
+    showToast('已放下該桌電舉手狀態並通知 IT 端已處理');
+}
+
+function resolveTicketById(ticketId) {
+    const t = (buildingState.supportTickets || []).find(item => item.id === ticketId);
+    if (!t) return;
+    t.status = 'resolved';
+    t.resolvedAt = new Date().toLocaleTimeString('zh-TW', { hour12: false });
+    persistState();
+    updateSupportBadgeAndModal();
+    rebuildFullScene();
+    if (selectedItemId === t.deviceId) {
+        const dev = buildingState.items.find(i => i.id === t.deviceId);
+        if (dev) updatePcRaiseHandUI(dev);
+    }
+    showToast(`已標記「${t.userName}」的問題為已處理`);
+}
+
+function jumpToTicketDevice(ticketId) {
+    const t = (buildingState.supportTickets || []).find(item => item.id === ticketId);
+    if (!t) return;
+    closeSupportTicketsModal();
+    focusDeviceById(t.deviceId);
+}
+
+function openSupportTicketsModal() {
+    renderSupportTicketsModal();
+    document.getElementById('support-tickets-modal').classList.remove('hidden');
+}
+
+function closeSupportTicketsModal() {
+    document.getElementById('support-tickets-modal').classList.add('hidden');
+}
+
+function updateSupportBadgeAndModal() {
+    const openCount = (buildingState.supportTickets || []).filter(t => t.status === 'open').length;
+    const badge = document.getElementById('it-ticket-count-badge');
+    if (badge) badge.textContent = String(openCount);
+
+    const modal = document.getElementById('support-tickets-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+        renderSupportTicketsModal();
+    }
+}
+
+function renderSupportTicketsModal() {
+    const listEl = document.getElementById('support-tickets-list');
+    if (!listEl) return;
+
+    const tickets = buildingState.supportTickets || [];
+    if (tickets.length === 0) {
+        listEl.innerHTML = '<div class="p-6 text-center text-slate-400">目前尚無桌電使用者舉手回報紀錄</div>';
+        return;
+    }
+
+    listEl.innerHTML = tickets.map(t => {
+        const isOpen = t.status === 'open';
+        const fShort = getFloorMeta(t.floor).shortName;
+        return `
+            <div class="p-3.5 rounded-xl border ${isOpen ? 'bg-rose-950/35 border-rose-500/60' : 'bg-slate-900/75 border-slate-700/80'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isOpen ? 'bg-rose-500 text-white' : 'bg-emerald-700 text-emerald-100'}">
+                            ${isOpen ? '✋ 舉手中' : '✔ 已處理'}
+                        </span>
+                        <span class="font-bold text-white text-sm">問題點：${escapeHtml(t.issuePoint)}</span>
+                        <span class="text-[11px] text-slate-400 font-mono">(${escapeHtml(t.createdAt)})</span>
+                    </div>
+                    <div class="text-slate-200">
+                        <strong class="text-sky-300">使用者資訊：</strong>${escapeHtml(t.userName)}${t.userExt ? ` ｜ ${escapeHtml(t.userExt)}` : ''}
+                        <span class="text-slate-500 mx-1">|</span>
+                        <strong class="text-amber-300">機台位置：</strong>[${escapeHtml(fShort)}] ${escapeHtml(t.deviceName)}${t.zone ? ` (${escapeHtml(t.zone)})` : ''}${t.ip ? ` · IP: ${escapeHtml(t.ip)}` : ''}
+                    </div>
+                    ${t.issueDetail ? `<div class="text-slate-400 text-[11px]">說明：${escapeHtml(t.issueDetail)}</div>` : ''}
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="jumpToTicketDevice('${t.id}')" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition flex items-center gap-1">
+                        <i class="fa-solid fa-crosshairs"></i> 定位
+                    </button>
+                    ${isOpen ? `
+                        <button type="button" onclick="resolveTicketById('${t.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition">
+                            已處理
+                        </button>
+                    ` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
 }
 
 // =========================================================================
@@ -654,6 +855,7 @@ function initThree() {
 
     renderFloorNavigationUI();
     renderFloorZonesList();
+    updateSupportBadgeAndModal();
     rebuildFullScene();
 
     window.addEventListener('resize', onWindowResize);
@@ -926,6 +1128,7 @@ function createItem3DObject(item) {
     let statusLight = null;
     let anchorY = 1.8;
     let attachLocal = new THREE.Vector3(0, 0.5, 0);
+    const activeTicket = item.category === 'pc' ? getActiveTicketForDevice(item.id) : null;
 
     switch (item.category) {
         case 'rack': {
@@ -1088,7 +1291,7 @@ function createItem3DObject(item) {
 
             const screen = new THREE.Mesh(
                 new THREE.PlaneGeometry(0.78, 0.42),
-                new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+                new THREE.MeshBasicMaterial({ color: activeTicket ? 0xf43f5e : 0x0284c7 })
             );
             screen.position.set(0, 1.18, -0.12);
             group.add(screen);
@@ -1100,7 +1303,7 @@ function createItem3DObject(item) {
             tower.position.set(0.62, 1.07, -0.1);
             group.add(tower);
 
-            statusLight = createStatusSphere(0.14);
+            statusLight = createStatusSphere(activeTicket ? 0.22 : 0.14);
             statusLight.position.set(0, 1.6, -0.15);
             group.add(statusLight);
 
@@ -1276,7 +1479,11 @@ function createItem3DObject(item) {
     }
 
     if (statusLight && item.category !== 'meeting_room') {
-        updateBeaconColor(statusLight, item.status || 'online');
+        if (activeTicket) {
+            statusLight.material.color.setHex(0xf43f5e);
+        } else {
+            updateBeaconColor(statusLight, item.status || 'online');
+        }
     }
 
     group.traverse(child => {
@@ -1293,6 +1500,9 @@ function createItem3DObject(item) {
         const isUsed = Boolean(item.inUse);
         labelEl.className = `device-label ${isUsed ? '' : 'maintenance'}`;
         labelEl.innerHTML = `<span class="status-dot ${isUsed ? 'status-online' : 'status-maintenance'}"></span><span>${escapeHtml(item.name)} (${isUsed ? '使用中' : '空閒'})</span>`;
+    } else if (item.category === 'pc' && activeTicket) {
+        labelEl.className = 'device-label offline';
+        labelEl.innerHTML = `<i class="fa-solid fa-hand text-[10px] text-rose-300"></i><span>${escapeHtml(item.name)} · ${escapeHtml(activeTicket.userName)}: ${escapeHtml(activeTicket.issuePoint)}</span>`;
     } else if (item.kind === 'device') {
         labelEl.className = `device-label ${item.status === 'offline' ? 'offline' : item.status === 'maintenance' ? 'maintenance' : ''}`;
         labelEl.innerHTML = `<span class="status-dot status-${item.status || 'online'}"></span><span>${escapeHtml(item.name)}</span>`;
@@ -1793,6 +2003,7 @@ function onKeyDown(event) {
         closeSwitchPortModal();
         closeFloorRenameModal();
         closeMeetingModal();
+        closeSupportTicketsModal();
     }
 }
 
@@ -1822,6 +2033,9 @@ function selectItem(id) {
     const mrControlBox = document.getElementById('meeting-room-control-box');
     const headerIcon = document.getElementById('detail-header-icon');
     const headerTitle = document.getElementById('detail-header-title');
+
+    // 桌電舉手回報區
+    updatePcRaiseHandUI(item);
 
     // 會議室專屬燈號與預約控制區
     if (item.category === 'meeting_room') {
@@ -2480,7 +2694,7 @@ function exportJSON() {
     const exportPayload = {
         company: '鼎顓電子',
         exportedAt: new Date().toISOString(),
-        version: '4.2-B1-5F-8WayZones',
+        version: '4.3-B1-5F-RaiseHand',
         ...buildingState
     };
     const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
@@ -2510,12 +2724,14 @@ function importJSON(event) {
                 floorZones: Array.isArray(parsed.floorZones) ? parsed.floorZones : [],
                 items: parsed.items,
                 links: parsed.links,
-                bookings: Array.isArray(parsed.bookings) ? parsed.bookings : []
+                bookings: Array.isArray(parsed.bookings) ? parsed.bookings : [],
+                supportTickets: Array.isArray(parsed.supportTickets) ? parsed.supportTickets : []
             };
             persistState();
             closeDetailPanel();
             renderFloorNavigationUI();
             renderFloorZonesList();
+            updateSupportBadgeAndModal();
             rebuildFullScene();
             showToast(`成功匯入還原 ${parsed.items.length} 筆設備與空間資料！`);
         } catch (err) {
@@ -2533,6 +2749,7 @@ function resetDefaultData() {
     closeDetailPanel();
     renderFloorNavigationUI();
     renderFloorZonesList();
+    updateSupportBadgeAndModal();
     rebuildFullScene();
     showToast('已重置為鼎顓電子 B1 至 5F 預設網路配置');
 }
