@@ -133,12 +133,12 @@ function startFirestoreSync() {
 }
 
 // =========================================================================
-// 1. 樓層高度定義與全域資料狀態 (B1 + 1F ~ 5F，支援自訂樓層命名與左右前後擴充區域)
+// 1. 樓層高度定義與全域資料狀態 (B1 + 1F ~ 5F，支援自訂樓層命名與八方位擴充區域)
 // =========================================================================
 const BASE_SLAB_W = 30;
 const BASE_SLAB_D = 22;
-const ZONE_EXT_STEP_W = 14; // 左右擴充每次增加寬度
-const ZONE_EXT_STEP_D = 12; // 前後擴充每次增加深度
+const ZONE_EXT_STEP_W = 14;
+const ZONE_EXT_STEP_D = 12;
 
 const DEFAULT_FLOOR_CONFIG = [
     { id: 'B1', shortName: 'B1 機房', name: 'B1 地下室 (核心機房與門禁監控)', yExploded: -11, color: 0xf59e0b },
@@ -365,21 +365,26 @@ function getFloorMeta(floorId) {
 }
 
 // =========================================================================
-// 1-B. 各樓層左右前後新增擴充區域管理 (left / right / front / back)
+// 1-B. 各樓層八方位（含斜對角）擴充區域管理、獨立命名與點擊鏡頭跳轉
 // =========================================================================
 const DIRECTION_LABELS = {
     left: '左側擴充區',
     right: '右側擴充區',
     front: '前方擴充區',
-    back: '後方擴充區'
+    back: '後方擴充區',
+    'back-left': '左後斜角區',
+    'back-right': '右後斜角區',
+    'front-left': '左前斜角區',
+    'front-right': '右前斜角區'
 };
+
+let zoneBannerMeshesForRaycast = [];
 
 function getFloorZones(floorId) {
     if (!Array.isArray(buildingState.floorZones)) buildingState.floorZones = [];
     return buildingState.floorZones.filter(z => z.floor === floorId);
 }
 
-// 計算該樓層所有樓板（含主樓板與左右前後擴充區）的總外接範圍，讓拖曳不受限於原始 30x22
 function getFloorWalkableBounds(floorId) {
     let minX = -BASE_SLAB_W / 2 + 1.0;
     let maxX = BASE_SLAB_W / 2 - 1.0;
@@ -398,17 +403,17 @@ function getFloorWalkableBounds(floorId) {
 
 function addFloorZone(direction) {
     if (currentFloorMode === 'ALL') {
-        showToast('請先在上方切換至單一樓層（例如 2F 或 3F），再新增左右前後區域！', 'warning');
+        showToast('請先在上方切換至單一樓層（例如 1F 或 3F），再新增區域！', 'warning');
         return;
     }
 
     const floorId = currentFloorMode;
     const fMeta = getFloorMeta(floorId);
     const existingSameDir = getFloorZones(floorId).filter(z => z.direction === direction);
-    const tier = existingSameDir.length; // 第 0、1、2... 層往外延伸
+    const tier = existingSameDir.length;
 
-    let w = BASE_SLAB_W;
-    let d = BASE_SLAB_D;
+    let w = ZONE_EXT_STEP_W;
+    let d = ZONE_EXT_STEP_D;
     let cx = 0;
     let cz = 0;
 
@@ -432,13 +437,33 @@ function addFloorZone(direction) {
         d = ZONE_EXT_STEP_D;
         cx = 0;
         cz = -BASE_SLAB_D / 2 - ZONE_EXT_STEP_D / 2 - tier * ZONE_EXT_STEP_D;
+    } else if (direction === 'back-left') {
+        w = ZONE_EXT_STEP_W;
+        d = ZONE_EXT_STEP_D;
+        cx = -BASE_SLAB_W / 2 - ZONE_EXT_STEP_W / 2 - tier * ZONE_EXT_STEP_W;
+        cz = -BASE_SLAB_D / 2 - ZONE_EXT_STEP_D / 2 - tier * ZONE_EXT_STEP_D;
+    } else if (direction === 'back-right') {
+        w = ZONE_EXT_STEP_W;
+        d = ZONE_EXT_STEP_D;
+        cx = BASE_SLAB_W / 2 + ZONE_EXT_STEP_W / 2 + tier * ZONE_EXT_STEP_W;
+        cz = -BASE_SLAB_D / 2 - ZONE_EXT_STEP_D / 2 - tier * ZONE_EXT_STEP_D;
+    } else if (direction === 'front-left') {
+        w = ZONE_EXT_STEP_W;
+        d = ZONE_EXT_STEP_D;
+        cx = -BASE_SLAB_W / 2 - ZONE_EXT_STEP_W / 2 - tier * ZONE_EXT_STEP_W;
+        cz = BASE_SLAB_D / 2 + ZONE_EXT_STEP_D / 2 + tier * ZONE_EXT_STEP_D;
+    } else if (direction === 'front-right') {
+        w = ZONE_EXT_STEP_W;
+        d = ZONE_EXT_STEP_D;
+        cx = BASE_SLAB_W / 2 + ZONE_EXT_STEP_W / 2 + tier * ZONE_EXT_STEP_W;
+        cz = BASE_SLAB_D / 2 + ZONE_EXT_STEP_D / 2 + tier * ZONE_EXT_STEP_D;
     }
 
     const newZone = {
         id: `fzone-${Date.now()}-${Math.floor(Math.random() * 100)}`,
         floor: floorId,
         direction,
-        name: `${fMeta.shortName}-${DIRECTION_LABELS[direction]}${tier + 1}`,
+        name: `${fMeta.shortName}-${DIRECTION_LABELS[direction] || direction}${tier + 1}`,
         cx,
         cz,
         w,
@@ -449,7 +474,8 @@ function addFloorZone(direction) {
     persistState();
     renderFloorZonesList();
     rebuildFullScene();
-    showToast(`已於 ${fMeta.shortName} 新增「${newZone.name}」，可直接點擊或拖曳設備進入該區域`);
+    focusFloorZone(newZone.id);
+    showToast(`已新增「${newZone.name}」，可獨立命名或拖曳/放置設備`);
 }
 
 function renameFloorZone(zoneId, newName) {
@@ -460,6 +486,7 @@ function renameFloorZone(zoneId, newName) {
     z.name = trimmed;
     persistState();
     rebuildFullScene();
+    showToast(`已更新區域名稱為「${trimmed}」`);
 }
 
 function removeFloorZone(zoneId) {
@@ -467,7 +494,35 @@ function removeFloorZone(zoneId) {
     persistState();
     renderFloorZonesList();
     rebuildFullScene();
-    showToast('已移除該樓層擴充區域');
+    showToast('已移除該擴充區域');
+}
+
+// 點擊區域將鏡頭畫面帶到該區域
+function focusFloorZone(zoneId) {
+    if (zoneId === 'CENTER') {
+        const targetFloor = currentFloorMode === 'ALL' ? '1F' : currentFloorMode;
+        if (currentFloorMode === 'ALL') {
+            setFloorMode(targetFloor);
+        }
+        const baseY = getFloorBaseY(targetFloor);
+        targetLookAt = new THREE.Vector3(0, baseY + 0.5, 0);
+        targetCamPos = new THREE.Vector3(18, baseY + 20, 22);
+        showToast(`鏡頭已帶至 ${getFloorMeta(targetFloor).shortName} 主樓板`);
+        return;
+    }
+
+    const z = (buildingState.floorZones || []).find(item => item.id === zoneId);
+    if (!z) return;
+
+    if (currentFloorMode !== 'ALL' && currentFloorMode !== z.floor) {
+        setFloorMode(z.floor);
+    }
+
+    const baseY = getFloorBaseY(z.floor);
+    const distScale = Math.max(z.w, z.d) * 0.95 + 10;
+    targetLookAt = new THREE.Vector3(z.cx, baseY + 0.5, z.cz);
+    targetCamPos = new THREE.Vector3(z.cx + distScale * 0.65, baseY + distScale * 0.75, z.cz + distScale * 0.75);
+    showToast(`鏡頭已帶至「${z.name}」`);
 }
 
 function renderFloorZonesList() {
@@ -481,9 +536,10 @@ function renderFloorZonesList() {
         listEl.innerHTML = total === 0
             ? '<div class="text-[10px] text-slate-500 text-center py-1">全棟目前無額外擴充區域</div>'
             : (buildingState.floorZones || []).map(z => `
-                <div class="flex items-center justify-between gap-1 bg-slate-950/75 px-2 py-1 rounded border border-slate-800 text-[10px]">
+                <div onclick="focusFloorZone('${z.id}')" class="flex items-center justify-between gap-1 bg-slate-950/80 hover:bg-sky-950/70 px-2 py-1 rounded border border-slate-800 text-[10px] cursor-pointer transition" title="點擊把鏡頭帶到此區域">
                     <span class="text-emerald-300 font-bold shrink-0">[${escapeHtml(getFloorMeta(z.floor).shortName)}]</span>
                     <span class="text-slate-200 truncate flex-1">${escapeHtml(z.name)}</span>
+                    <i class="fa-solid fa-crosshairs text-sky-400 shrink-0"></i>
                 </div>
             `).join('');
         return;
@@ -493,14 +549,17 @@ function renderFloorZonesList() {
     badgeEl.textContent = `本層 ${zones.length} 區`;
 
     if (zones.length === 0) {
-        listEl.innerHTML = '<div class="text-[10px] text-slate-500 text-center py-1">點擊上方「左側/右側/前方/後方」擴充區域</div>';
+        listEl.innerHTML = '<div class="text-[10px] text-slate-500 text-center py-1">點擊上方方向鍵新增區域</div>';
         return;
     }
 
     listEl.innerHTML = zones.map(z => `
         <div class="flex items-center justify-between gap-1 bg-slate-950/85 px-1.5 py-1 rounded border border-slate-700/80 text-[10px]">
-            <input type="text" value="${escapeHtml(z.name)}" onchange="renameFloorZone('${z.id}', this.value)" class="bg-transparent text-slate-200 focus:text-white focus:outline-none truncate flex-1 font-medium" title="點擊可直接修改區域名稱">
-            <button type="button" onclick="removeFloorZone('${z.id}')" class="text-rose-400 hover:text-rose-300 px-1 shrink-0" title="刪除此擴充區域">
+            <button type="button" onclick="focusFloorZone('${z.id}')" class="text-sky-400 hover:text-sky-300 px-1 shrink-0" title="點擊把鏡頭帶到「${escapeHtml(z.name)}」">
+                <i class="fa-solid fa-crosshairs"></i>
+            </button>
+            <input type="text" value="${escapeHtml(z.name)}" onchange="renameFloorZone('${z.id}', this.value)" ondblclick="focusFloorZone('${z.id}')" class="bg-transparent text-slate-200 focus:bg-slate-900 focus:px-1 rounded focus:text-white focus:outline-none truncate flex-1 font-medium" title="輸入可獨立命名；點擊左側準心可跳轉鏡頭">
+            <button type="button" onclick="removeFloorZone('${z.id}')" class="text-rose-400 hover:text-rose-300 px-1 shrink-0" title="刪除此區域">
                 <i class="fa-solid fa-trash-can"></i>
             </button>
         </div>
@@ -554,9 +613,9 @@ function initThree() {
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070b14);
-    scene.fog = new THREE.FogExp2(0x070b14, 0.005);
+    scene.fog = new THREE.FogExp2(0x070b14, 0.0045);
 
-    camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 450);
+    camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 500);
     camera.position.set(36, 38, 44);
 
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -575,7 +634,7 @@ function initThree() {
         controls.dampingFactor = 0.06;
         controls.maxPolarAngle = Math.PI / 2 - 0.02;
         controls.minDistance = 4;
-        controls.maxDistance = 180;
+        controls.maxDistance = 200;
     } else {
         controls = {
             target: new THREE.Vector3(0, 14, 0),
@@ -617,8 +676,8 @@ function setupLights() {
     dirLight.shadow.mapSize.width = 2048;
     dirLight.shadow.mapSize.height = 2048;
     dirLight.shadow.camera.near = 5;
-    dirLight.shadow.camera.far = 160;
-    const d = 42;
+    dirLight.shadow.camera.far = 180;
+    const d = 50;
     dirLight.shadow.camera.left = -d;
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
@@ -626,11 +685,11 @@ function setupLights() {
     dirLight.shadow.bias = -0.0005;
     scene.add(dirLight);
 
-    const cyanLight = new THREE.PointLight(0x38bdf8, 0.75, 110);
+    const cyanLight = new THREE.PointLight(0x38bdf8, 0.75, 130);
     cyanLight.position.set(-14, 25, -10);
     scene.add(cyanLight);
 
-    const indigoLight = new THREE.PointLight(0x818cf8, 0.55, 110);
+    const indigoLight = new THREE.PointLight(0x818cf8, 0.55, 130);
     indigoLight.position.set(14, 15, 10);
     scene.add(indigoLight);
 }
@@ -666,7 +725,7 @@ function renderFloorNavigationUI() {
 }
 
 // =========================================================================
-// 4. 重建全棟樓層地板（含左右前後擴充區域）、3D 設備/空間物件與網路連線
+// 4. 重建全棟樓層地板（含八方位擴充區域與可點擊標牌）、3D 設備/空間物件與網路連線
 // =========================================================================
 function rebuildFullScene() {
     clearThreeGroup(floorsGroup);
@@ -675,6 +734,7 @@ function rebuildFullScene() {
     document.getElementById('labels-container').innerHTML = '';
 
     floorPlanesForRaycast = [];
+    zoneBannerMeshesForRaycast = [];
     objectEntryMap = {};
     interactiveMeshes = [];
     animatedPackets = [];
@@ -756,12 +816,15 @@ function buildFloorSlabs() {
         riserBox.position.set(-11, baseY + 0.03, -7);
         floorsGroup.add(riserBox);
 
-        // 2. 渲染該樓層「左右前後」新增的擴充區域樓板
+        // 2. 渲染該樓層八方位（含斜對角）新增的擴充區域樓板
         const floorZones = getFloorZones(f.id);
         floorZones.forEach(z => {
+            const isDiag = String(z.direction || '').includes('-');
+            const borderHex = isDiag ? 0x2dd4bf : 0x10b981;
+
             const zSlabGeo = new THREE.BoxGeometry(z.w, 0.35, z.d);
             const zSlabMat = new THREE.MeshStandardMaterial({
-                color: 0x0b1d2e,
+                color: isDiag ? 0x09242b : 0x0b1d2e,
                 roughness: 0.72,
                 metalness: 0.28,
                 transparent: currentFloorMode === 'ALL',
@@ -772,7 +835,6 @@ function buildFloorSlabs() {
             zMesh.receiveShadow = true;
             floorsGroup.add(zMesh);
 
-            // 擴充區域可點擊放置模組與拖曳平面
             const zHitPlane = new THREE.Mesh(
                 new THREE.PlaneGeometry(z.w, z.d),
                 new THREE.MeshBasicMaterial({ visible: false })
@@ -785,24 +847,24 @@ function buildFloorSlabs() {
             floorsGroup.add(zHitPlane);
             floorPlanesForRaycast.push(zHitPlane);
 
-            // 擴充區域網格
             const zGridSize = Math.max(z.w, z.d);
             const zGrid = new THREE.GridHelper(zGridSize, Math.round(zGridSize), 0x134e4a, 0x0f293a);
             zGrid.position.set(z.cx, baseY + 0.012, z.cz);
             zGrid.scale.set(z.w / zGridSize, 1, z.d / zGridSize);
             floorsGroup.add(zGrid);
 
-            // 擴充區域外框線 (翡翠綠邊框區分擴建區)
             const zEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(z.w, 0.36, z.d));
-            const zBorder = new THREE.LineSegments(zEdges, new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.75 }));
+            const zBorder = new THREE.LineSegments(zEdges, new THREE.LineBasicMaterial({ color: borderHex, transparent: true, opacity: 0.8 }));
             zBorder.position.set(z.cx, baseY - 0.18, z.cz);
             floorsGroup.add(zBorder);
 
-            // 擴充區域名稱立牌
-            const zSign = createFloorBannerMesh(z.name, 0x10b981);
+            // 可點擊跳轉鏡頭的 3D 區域名稱立牌
+            const zSign = createFloorBannerMesh(z.name, borderHex);
             zSign.scale.set(0.68, 0.68, 0.68);
             zSign.position.set(z.cx, baseY + 0.65, z.cz + z.d / 2 - 0.4);
+            zSign.userData.zoneId = z.id;
             floorsGroup.add(zSign);
+            zoneBannerMeshesForRaycast.push(zSign);
         });
     });
 
@@ -1583,7 +1645,7 @@ function cancelConnectSelection() {
 }
 
 // =========================================================================
-// 9. 滑鼠/觸控 3D 射線互動 (放置、拖曳移動、點擊選取)
+// 9. 滑鼠/觸控 3D 射線互動 (放置、拖曳移動、點擊選取物件或區域標牌跳轉)
 // =========================================================================
 let pointerDownScreen = { x: 0, y: 0 };
 
@@ -1675,7 +1737,8 @@ function onPointerMove(event) {
 
     if (event.target === renderer.domElement) {
         const hits = raycaster.intersectObjects(interactiveMeshes, true);
-        renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+        const bannerHits = raycaster.intersectObjects(zoneBannerMeshesForRaycast, false);
+        renderer.domElement.style.cursor = (hits.length > 0 || bannerHits.length > 0) ? 'pointer' : 'grab';
     }
 }
 
@@ -1712,6 +1775,14 @@ function onPointerUp(event) {
                 openSwitchPortModal(clickedId);
             }
         }
+        return;
+    }
+
+    // 點擊 3D 擴充區域名稱立牌時，把鏡頭帶到該區域
+    const bannerHits = raycaster.intersectObjects(zoneBannerMeshesForRaycast, false);
+    if (bannerHits.length > 0) {
+        const zId = bannerHits[0].object.userData.zoneId;
+        if (zId) focusFloorZone(zId);
     }
 }
 
@@ -2409,7 +2480,7 @@ function exportJSON() {
     const exportPayload = {
         company: '鼎顓電子',
         exportedAt: new Date().toISOString(),
-        version: '4.1-B1-5F-Zones',
+        version: '4.2-B1-5F-8WayZones',
         ...buildingState
     };
     const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
