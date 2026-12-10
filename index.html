@@ -106,8 +106,14 @@
             </button>
         </div>
 
-        <!-- 會議室預約、視角、資料備份與登出操作 -->
+        <!-- IT 舉手回報中心、會議室預約、視角、資料備份與登出操作 -->
         <div class="glass-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto">
+            <button onclick="openSupportTicketsModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/90 hover:bg-rose-500 text-white transition flex items-center gap-1.5 shadow" title="查看桌電使用者舉手回報與問題點">
+                <i class="fa-solid fa-hand"></i>
+                <span>IT 回報</span>
+                <span id="it-ticket-count-badge" class="px-1.5 py-0.2 rounded-full bg-white text-rose-700 font-extrabold text-[10px]">0</span>
+            </button>
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
             <button onclick="openMeetingModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 shadow" title="會議室線上開放預約登記">
                 <span class="w-2 h-2 rounded-full bg-lime-300 animate-pulse"></span>
                 <span>會議室預約</span>
@@ -250,7 +256,7 @@
                     <span id="floor-ext-count-badge" class="text-[10px] text-slate-400 font-normal">0 區</span>
                 </div>
                 <div class="p-2.5 rounded-lg bg-slate-900/80 border border-emerald-500/35 mb-3 space-y-2 text-xs">
-                    <p class="text-[10px] text-slate-400 leading-relaxed">切換至單一樓層後，可向八方位（含斜對角）新增區域；點擊已建區域可移動鏡頭。</p>
+                    <p class="text-[10px] text-slate-400 leading-relaxed">切換至單一樓層後，可向八方位（含斜對角）新增區域；點擊方格或準心可跳動該區域畫面。</p>
                     <div class="grid grid-cols-3 gap-1 text-center text-[10px]">
                         <button type="button" onclick="addFloorZone('back-left')" class="py-1.5 px-1 rounded bg-slate-800 hover:bg-teal-600/80 text-slate-200 hover:text-white border border-slate-700 transition font-medium" title="往左後斜對角新增區域">
                             ↖ 左後
@@ -350,6 +356,32 @@
             <button onclick="deleteSelectedObject()" class="py-1.5 px-2.5 rounded bg-rose-950/70 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-xs transition" title="刪除此物件">
                 <i class="fa-solid fa-trash-can"></i>
             </button>
+        </div>
+
+        <!-- 桌上型電腦使用者舉手回報問題區塊 -->
+        <div id="pc-raise-hand-box" class="hidden mt-2.5 p-2.5 rounded-lg bg-rose-950/45 border border-rose-500/45 space-y-2 shrink-0 text-xs">
+            <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-rose-300 flex items-center gap-1.5">
+                    <i class="fa-solid fa-hand"></i> 桌電使用者舉手回報問題
+                </span>
+                <span id="pc-hand-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-600">未舉手</span>
+            </div>
+            <form id="pc-raise-hand-form" onsubmit="submitPcRaiseHand(event)" class="space-y-1.5">
+                <div class="grid grid-cols-2 gap-1.5">
+                    <input type="text" id="hand-user-name" required placeholder="使用者姓名 *" class="form-input py-1 px-2 text-[11px]">
+                    <input type="text" id="hand-user-ext" placeholder="分機 / 部門 (例: 分機502 研發)" class="form-input py-1 px-2 text-[11px]">
+                </div>
+                <input type="text" id="hand-issue-point" required placeholder="問題點 (例: 無法連網 / 螢幕無畫面 / 印表機)" class="form-input py-1 px-2 text-[11px]">
+                <textarea id="hand-issue-detail" rows="2" placeholder="補充說明（選填）..." class="form-input py-1 px-2 text-[11px] resize-none"></textarea>
+                <div class="flex gap-1.5 pt-0.5">
+                    <button type="submit" class="flex-1 py-1.5 px-2 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] transition flex items-center justify-center gap-1">
+                        <i class="fa-solid fa-hand"></i> 舉手通知 IT
+                    </button>
+                    <button type="button" onclick="resolvePcHandByDevice(document.getElementById('edit-id').value)" class="py-1.5 px-2 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold text-[11px] transition" title="放下舉手 / 標記已處理">
+                        放下舉手
+                    </button>
+                </div>
+            </form>
         </div>
 
         <!-- 會議室專用：即時燈號控制與線上預約登記 -->
@@ -484,6 +516,29 @@
             </div>
         </form>
     </aside>
+
+    <!-- ========================================== -->
+    <!-- IT 端桌電舉手問題回報中心彈窗               -->
+    <!-- ========================================== -->
+    <div id="support-tickets-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div class="glass-panel rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-rose-500/40 text-slate-100 shadow-2xl">
+            <div class="px-5 py-3.5 bg-slate-900/90 border-b border-slate-700 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-lg bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-400">
+                        <i class="fa-solid fa-hand"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-white">鼎顓電子 — IT 舉手問題回報中心</h3>
+                        <p class="text-xs text-slate-400">接收桌上型電腦使用者舉手回報的問題點與使用者資訊，點擊「定位」可直接跳轉 3D 畫面</p>
+                    </div>
+                </div>
+                <button onclick="closeSupportTicketsModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="support-tickets-list" class="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1 text-xs"></div>
+        </div>
+    </div>
 
     <!-- ========================================== -->
     <!-- 底部狀態列：全棟在線統計、會議室狀態與各樓層設備數量 -->
@@ -684,6 +739,6 @@
     </div>
 
     <!-- 主程式邏輯 (加上版本參數強制清除瀏覽器舊快取) -->
-    <script src="app.js?v=6"></script>
+    <script src="app.js?v=7"></script>
 </body>
 </html>
