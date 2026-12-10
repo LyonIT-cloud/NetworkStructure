@@ -1,6 +1,10 @@
 // =========================================================================
-// 0. Firebase 初始化、帳號登入驗證 (帳號 TOP -> IT@tw.topdgi.com) 與 Firestore 同步
+// 0. 本機帳號登入驗證 (預設帳號 TOP / 密碼 TOP2026) 與 Firestore 同步
 // =========================================================================
+const LOCAL_AUTH_USER = 'TOP';
+const LOCAL_AUTH_PASS = 'TOP2026';
+const AUTH_SESSION_KEY = 'dingzhuan_local_auth_ok';
+
 const firebaseConfig = {
     apiKey: "AIzaSyCJvsqA3i810AJcnn47EM1u4fut5DC5GVQ",
     authDomain: "network-16fc8.firebaseapp.com",
@@ -15,18 +19,38 @@ let fbDb = null;
 let unsubscribeFirestore = null;
 let isThreeInitialized = false;
 let isApplyingRemoteUpdate = false;
+let isLocalAuthenticated = false;
 
 try {
-    if (typeof firebase !== 'undefined') {
-        firebase.initializeApp(firebaseConfig);
-        fbAuth = firebase.auth();
+    if (typeof firebase !== 'undefined' && firebaseConfig && firebaseConfig.apiKey) {
+        if (!firebase.apps || firebase.apps.length === 0) {
+            firebase.initializeApp(firebaseConfig);
+        }
         fbDb = firebase.firestore();
     }
 } catch (e) {
     console.warn('Firebase 初始化異常:', e);
 }
 
-// 登入表單送出 (輸入 TOP 自動對應 IT@tw.topdgi.com)
+function unlockSystemAfterAuth() {
+    isLocalAuthenticated = true;
+    try {
+        sessionStorage.setItem(AUTH_SESSION_KEY, '1');
+    } catch (e) {}
+
+    const authOverlay = document.getElementById('auth-gate-overlay');
+    if (authOverlay) authOverlay.classList.add('hidden');
+
+    try {
+        initThree();
+        startFirestoreSync();
+    } catch (err) {
+        console.error('3D 場景初始化發生錯誤:', err);
+        showToast('場景載入異常：' + err.message, 'warning');
+    }
+}
+
+// 登入表單送出 (輸入帳密直接驗證進入)
 function handleSystemLogin(event) {
     event.preventDefault();
     const rawUser = document.getElementById('login-username').value.trim();
@@ -36,45 +60,40 @@ function handleSystemLogin(event) {
 
     if (!rawUser || !password) return;
 
-    const email = rawUser.toUpperCase() === 'TOP'
-        ? 'IT@tw.topdgi.com'
-        : (rawUser.includes('@') ? rawUser : `${rawUser}@tw.topdgi.com`);
-
     errEl.classList.add('hidden');
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 驗證中...';
 
-    fbAuth.signInWithEmailAndPassword(email, password)
-        .then(() => {
-            document.getElementById('login-password').value = '';
-        })
-        .catch((err) => {
-            errEl.classList.remove('hidden');
-            if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
-                errEl.textContent = '帳號或密碼錯誤，請確認後再試（預設帳號為 TOP）';
-            } else if (err.code === 'auth/operation-not-allowed') {
-                errEl.textContent = '請先至 Firebase 控制台 Authentication 啟用「電子郵件/密碼」登入';
-            } else {
-                errEl.textContent = '登入失敗：' + err.message;
-            }
-        })
-        .finally(() => {
-            btn.disabled = false;
-            btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> 登入系統';
-        });
+    const userMatch = rawUser.toUpperCase() === LOCAL_AUTH_USER;
+    const passMatch = password === LOCAL_AUTH_PASS;
+
+    if (userMatch && passMatch) {
+        document.getElementById('login-password').value = '';
+        unlockSystemAfterAuth();
+    } else {
+        errEl.classList.remove('hidden');
+        errEl.textContent = '帳號或密碼錯誤，請確認後再試（預設帳號 TOP / 密碼 TOP2026）';
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> 登入系統';
 }
 
 function handleSystemLogout() {
-    if (!fbAuth) return;
+    isLocalAuthenticated = false;
+    try {
+        sessionStorage.removeItem(AUTH_SESSION_KEY);
+    } catch (e) {}
     if (unsubscribeFirestore) {
         unsubscribeFirestore();
         unsubscribeFirestore = null;
     }
-    fbAuth.signOut();
+    const authOverlay = document.getElementById('auth-gate-overlay');
+    if (authOverlay) authOverlay.classList.remove('hidden');
 }
 
 function startFirestoreSync() {
-    if (!fbDb) return;
+    if (!fbDb || !isLocalAuthenticated) return;
     const docRef = fbDb.collection('dingzhuan_network').doc('main_building');
 
     unsubscribeFirestore = docRef.onSnapshot((doc) => {
@@ -323,7 +342,7 @@ function persistState() {
     } catch (e) {
         console.error('儲存狀態失敗', e);
     }
-    if (fbDb && fbAuth && fbAuth.currentUser && !isApplyingRemoteUpdate) {
+    if (fbDb && isLocalAuthenticated && !isApplyingRemoteUpdate) {
         fbDb.collection('dingzhuan_network').doc('main_building')
             .set(JSON.parse(JSON.stringify(buildingState)))
             .catch(err => console.warn('雲端同步寫入失敗:', err.message));
@@ -2340,30 +2359,14 @@ function onWindowResize() {
 // =========================================================================
 document.addEventListener('DOMContentLoaded', function () {
     const authOverlay = document.getElementById('auth-gate-overlay');
-    const syncBadge = document.getElementById('cloud-sync-badge');
+    let alreadyAuthed = false;
+    try {
+        alreadyAuthed = sessionStorage.getItem(AUTH_SESSION_KEY) === '1';
+    } catch (e) {}
 
-    if (fbAuth) {
-        fbAuth.onAuthStateChanged((user) => {
-            if (user) {
-                if (authOverlay) authOverlay.classList.add('hidden');
-                if (syncBadge) syncBadge.classList.remove('hidden');
-                try {
-                    initThree();
-                    startFirestoreSync();
-                } catch (err) {
-                    console.error('3D 場景初始化發生錯誤:', err);
-                    showToast('場景載入異常：' + err.message, 'warning');
-                }
-            } else {
-                if (authOverlay) authOverlay.classList.remove('hidden');
-                if (syncBadge) syncBadge.classList.add('hidden');
-            }
-        });
-    } else {
-        try {
-            initThree();
-        } catch (err) {
-            console.error('3D 場景初始化發生錯誤:', err);
-        }
+    if (alreadyAuthed) {
+        unlockSystemAfterAuth();
+    } else if (authOverlay) {
+        authOverlay.classList.remove('hidden');
     }
 });
