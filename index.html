@@ -135,7 +135,7 @@
     </header>
 
     <!-- ========================================== -->
-    <!-- 左側面板：模組配置工具箱、連線模式、圖層控制 -->
+    <!-- 左側面板：模組配置工具箱、連線模式、樓層區域擴充、圖層控制 -->
     <!-- ========================================== -->
     <aside class="fixed left-3 top-20 bottom-11 z-20 w-64 max-w-[calc(100vw-1.5rem)] flex flex-col gap-2.5 pointer-events-none">
         <div class="glass-panel rounded-xl p-3.5 pointer-events-auto overflow-y-auto flex-1">
@@ -242,6 +242,37 @@
                             <div class="text-[10px] text-slate-400">可旋轉與調整長度之玻璃隔間</div>
                         </div>
                     </button>
+                </div>
+
+                <!-- 樓層平面區域擴充 (左右前後新增區域) -->
+                <div class="text-[10px] font-bold text-emerald-400 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+                    <span>樓層平面區域擴充</span>
+                    <span id="floor-ext-count-badge" class="text-[10px] text-slate-400 font-normal">0 區</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-slate-900/80 border border-emerald-500/35 mb-3 space-y-2 text-xs">
+                    <p class="text-[10px] text-slate-400 leading-relaxed">切換至單一樓層後，可向左右前後擴增樓板區域並放置設備：</p>
+                    <div class="grid grid-cols-3 gap-1 text-center text-[11px]">
+                        <div></div>
+                        <button type="button" onclick="addFloorZone('back')" class="py-1.5 px-1 rounded bg-slate-800 hover:bg-emerald-600/80 text-slate-200 hover:text-white border border-slate-700 transition font-medium" title="往後方 (-Z) 新增樓板區域">
+                            <i class="fa-solid fa-arrow-up"></i> 後方
+                        </button>
+                        <div></div>
+                        <button type="button" onclick="addFloorZone('left')" class="py-1.5 px-1 rounded bg-slate-800 hover:bg-emerald-600/80 text-slate-200 hover:text-white border border-slate-700 transition font-medium" title="往左側 (-X) 新增樓板區域">
+                            <i class="fa-solid fa-arrow-left"></i> 左側
+                        </button>
+                        <div class="py-1.5 px-1 rounded bg-slate-950/90 border border-slate-800 text-[10px] text-emerald-300 font-bold flex items-center justify-center">
+                            擴充區域
+                        </div>
+                        <button type="button" onclick="addFloorZone('right')" class="py-1.5 px-1 rounded bg-slate-800 hover:bg-emerald-600/80 text-slate-200 hover:text-white border border-slate-700 transition font-medium" title="往右側 (+X) 新增樓板區域">
+                            右側 <i class="fa-solid fa-arrow-right"></i>
+                        </button>
+                        <div></div>
+                        <button type="button" onclick="addFloorZone('front')" class="py-1.5 px-1 rounded bg-slate-800 hover:bg-emerald-600/80 text-slate-200 hover:text-white border border-slate-700 transition font-medium" title="往前方 (+Z) 新增樓板區域">
+                            <i class="fa-solid fa-arrow-down"></i> 前方
+                        </button>
+                        <div></div>
+                    </div>
+                    <div id="floor-zones-list" class="space-y-1 max-h-28 overflow-y-auto pt-1"></div>
                 </div>
 
                 <button id="btn-cancel-place" onclick="cancelPlacingModule()" class="hidden w-full py-1.5 px-3 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-medium transition mb-3">
@@ -643,6 +674,6 @@
     </div>
 
     <!-- 主程式邏輯 (加上版本參數強制清除瀏覽器舊快取) -->
-    <script src="app.js?v=4"></script>
+    <script src="app.js?v=5"></script>
 </body>
 </html>
