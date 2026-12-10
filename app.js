@@ -104,6 +104,7 @@ function startFirestoreSync() {
                 data.items.forEach(item => ensureSwitchPorts(item));
                 buildingState = {
                     floors: Array.isArray(data.floors) ? data.floors : JSON.parse(JSON.stringify(DEFAULT_FLOOR_CONFIG)),
+                    floorZones: Array.isArray(data.floorZones) ? data.floorZones : [],
                     items: data.items,
                     links: data.links,
                     bookings: Array.isArray(data.bookings) ? data.bookings : []
@@ -111,6 +112,7 @@ function startFirestoreSync() {
                 try { localStorage.setItem(STORAGE_KEY, JSON.stringify(buildingState)); } catch (e) {}
                 if (isThreeInitialized) {
                     renderFloorNavigationUI();
+                    renderFloorZonesList();
                     rebuildFullScene();
                     if (activeSwitchModalId) {
                         const sw = buildingState.items.find(i => i.id === activeSwitchModalId);
@@ -131,8 +133,13 @@ function startFirestoreSync() {
 }
 
 // =========================================================================
-// 1. 樓層高度定義與全域資料狀態 (B1 + 1F ~ 5F，支援自訂樓層命名)
+// 1. 樓層高度定義與全域資料狀態 (B1 + 1F ~ 5F，支援自訂樓層命名與左右前後擴充區域)
 // =========================================================================
+const BASE_SLAB_W = 30;
+const BASE_SLAB_D = 22;
+const ZONE_EXT_STEP_W = 14; // 左右擴充每次增加寬度
+const ZONE_EXT_STEP_D = 12; // 前後擴充每次增加深度
+
 const DEFAULT_FLOOR_CONFIG = [
     { id: 'B1', shortName: 'B1 機房', name: 'B1 地下室 (核心機房與門禁監控)', yExploded: -11, color: 0xf59e0b },
     { id: '1F', shortName: '1F',      name: '1F 一樓 (接待大廳與大型會議室)', yExploded: 0,   color: 0x10b981 },
@@ -306,6 +313,7 @@ function createDefaultBuildingData() {
 
     return {
         floors: JSON.parse(JSON.stringify(DEFAULT_FLOOR_CONFIG)),
+        floorZones: [],
         items,
         links,
         bookings
@@ -323,6 +331,9 @@ function loadInitialState() {
                 parsed.items.forEach(item => ensureSwitchPorts(item));
                 if (!Array.isArray(parsed.floors) || parsed.floors.length !== DEFAULT_FLOOR_CONFIG.length) {
                     parsed.floors = JSON.parse(JSON.stringify(DEFAULT_FLOOR_CONFIG));
+                }
+                if (!Array.isArray(parsed.floorZones)) {
+                    parsed.floorZones = [];
                 }
                 if (!Array.isArray(parsed.bookings)) {
                     parsed.bookings = [];
@@ -351,6 +362,149 @@ function persistState() {
 
 function getFloorMeta(floorId) {
     return buildingState.floors.find(f => f.id === floorId) || DEFAULT_FLOOR_CONFIG.find(f => f.id === floorId) || { id: floorId, shortName: floorId, name: floorId, yExploded: 0, color: 0x38bdf8 };
+}
+
+// =========================================================================
+// 1-B. 各樓層左右前後新增擴充區域管理 (left / right / front / back)
+// =========================================================================
+const DIRECTION_LABELS = {
+    left: '左側擴充區',
+    right: '右側擴充區',
+    front: '前方擴充區',
+    back: '後方擴充區'
+};
+
+function getFloorZones(floorId) {
+    if (!Array.isArray(buildingState.floorZones)) buildingState.floorZones = [];
+    return buildingState.floorZones.filter(z => z.floor === floorId);
+}
+
+// 計算該樓層所有樓板（含主樓板與左右前後擴充區）的總外接範圍，讓拖曳不受限於原始 30x22
+function getFloorWalkableBounds(floorId) {
+    let minX = -BASE_SLAB_W / 2 + 1.0;
+    let maxX = BASE_SLAB_W / 2 - 1.0;
+    let minZ = -BASE_SLAB_D / 2 + 1.0;
+    let maxZ = BASE_SLAB_D / 2 - 1.0;
+
+    getFloorZones(floorId).forEach(z => {
+        minX = Math.min(minX, z.cx - z.w / 2 + 0.8);
+        maxX = Math.max(maxX, z.cx + z.w / 2 - 0.8);
+        minZ = Math.min(minZ, z.cz - z.d / 2 + 0.8);
+        maxZ = Math.max(maxZ, z.cz + z.d / 2 - 0.8);
+    });
+
+    return { minX, maxX, minZ, maxZ };
+}
+
+function addFloorZone(direction) {
+    if (currentFloorMode === 'ALL') {
+        showToast('請先在上方切換至單一樓層（例如 2F 或 3F），再新增左右前後區域！', 'warning');
+        return;
+    }
+
+    const floorId = currentFloorMode;
+    const fMeta = getFloorMeta(floorId);
+    const existingSameDir = getFloorZones(floorId).filter(z => z.direction === direction);
+    const tier = existingSameDir.length; // 第 0、1、2... 層往外延伸
+
+    let w = BASE_SLAB_W;
+    let d = BASE_SLAB_D;
+    let cx = 0;
+    let cz = 0;
+
+    if (direction === 'left') {
+        w = ZONE_EXT_STEP_W;
+        d = BASE_SLAB_D;
+        cx = -BASE_SLAB_W / 2 - ZONE_EXT_STEP_W / 2 - tier * ZONE_EXT_STEP_W;
+        cz = 0;
+    } else if (direction === 'right') {
+        w = ZONE_EXT_STEP_W;
+        d = BASE_SLAB_D;
+        cx = BASE_SLAB_W / 2 + ZONE_EXT_STEP_W / 2 + tier * ZONE_EXT_STEP_W;
+        cz = 0;
+    } else if (direction === 'front') {
+        w = BASE_SLAB_W;
+        d = ZONE_EXT_STEP_D;
+        cx = 0;
+        cz = BASE_SLAB_D / 2 + ZONE_EXT_STEP_D / 2 + tier * ZONE_EXT_STEP_D;
+    } else if (direction === 'back') {
+        w = BASE_SLAB_W;
+        d = ZONE_EXT_STEP_D;
+        cx = 0;
+        cz = -BASE_SLAB_D / 2 - ZONE_EXT_STEP_D / 2 - tier * ZONE_EXT_STEP_D;
+    }
+
+    const newZone = {
+        id: `fzone-${Date.now()}-${Math.floor(Math.random() * 100)}`,
+        floor: floorId,
+        direction,
+        name: `${fMeta.shortName}-${DIRECTION_LABELS[direction]}${tier + 1}`,
+        cx,
+        cz,
+        w,
+        d
+    };
+
+    buildingState.floorZones.push(newZone);
+    persistState();
+    renderFloorZonesList();
+    rebuildFullScene();
+    showToast(`已於 ${fMeta.shortName} 新增「${newZone.name}」，可直接點擊或拖曳設備進入該區域`);
+}
+
+function renameFloorZone(zoneId, newName) {
+    const z = (buildingState.floorZones || []).find(item => item.id === zoneId);
+    if (!z) return;
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    z.name = trimmed;
+    persistState();
+    rebuildFullScene();
+}
+
+function removeFloorZone(zoneId) {
+    buildingState.floorZones = (buildingState.floorZones || []).filter(z => z.id !== zoneId);
+    persistState();
+    renderFloorZonesList();
+    rebuildFullScene();
+    showToast('已移除該樓層擴充區域');
+}
+
+function renderFloorZonesList() {
+    const listEl = document.getElementById('floor-zones-list');
+    const badgeEl = document.getElementById('floor-ext-count-badge');
+    if (!listEl || !badgeEl) return;
+
+    if (currentFloorMode === 'ALL') {
+        const total = (buildingState.floorZones || []).length;
+        badgeEl.textContent = `全棟共 ${total} 區`;
+        listEl.innerHTML = total === 0
+            ? '<div class="text-[10px] text-slate-500 text-center py-1">全棟目前無額外擴充區域</div>'
+            : (buildingState.floorZones || []).map(z => `
+                <div class="flex items-center justify-between gap-1 bg-slate-950/75 px-2 py-1 rounded border border-slate-800 text-[10px]">
+                    <span class="text-emerald-300 font-bold shrink-0">[${escapeHtml(getFloorMeta(z.floor).shortName)}]</span>
+                    <span class="text-slate-200 truncate flex-1">${escapeHtml(z.name)}</span>
+                </div>
+            `).join('');
+        return;
+    }
+
+    const zones = getFloorZones(currentFloorMode);
+    badgeEl.textContent = `本層 ${zones.length} 區`;
+
+    if (zones.length === 0) {
+        listEl.innerHTML = '<div class="text-[10px] text-slate-500 text-center py-1">點擊上方「左側/右側/前方/後方」擴充區域</div>';
+        return;
+    }
+
+    listEl.innerHTML = zones.map(z => `
+        <div class="flex items-center justify-between gap-1 bg-slate-950/85 px-1.5 py-1 rounded border border-slate-700/80 text-[10px]">
+            <input type="text" value="${escapeHtml(z.name)}" onchange="renameFloorZone('${z.id}', this.value)" class="bg-transparent text-slate-200 focus:text-white focus:outline-none truncate flex-1 font-medium" title="點擊可直接修改區域名稱">
+            <button type="button" onclick="removeFloorZone('${z.id}')" class="text-rose-400 hover:text-rose-300 px-1 shrink-0" title="刪除此擴充區域">
+                <i class="fa-solid fa-trash-can"></i>
+            </button>
+        </div>
+    `).join('');
 }
 
 // =========================================================================
@@ -400,9 +554,9 @@ function initThree() {
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070b14);
-    scene.fog = new THREE.FogExp2(0x070b14, 0.006);
+    scene.fog = new THREE.FogExp2(0x070b14, 0.005);
 
-    camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 350);
+    camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 450);
     camera.position.set(36, 38, 44);
 
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -421,7 +575,7 @@ function initThree() {
         controls.dampingFactor = 0.06;
         controls.maxPolarAngle = Math.PI / 2 - 0.02;
         controls.minDistance = 4;
-        controls.maxDistance = 130;
+        controls.maxDistance = 180;
     } else {
         controls = {
             target: new THREE.Vector3(0, 14, 0),
@@ -440,6 +594,7 @@ function initThree() {
     mouse = new THREE.Vector2();
 
     renderFloorNavigationUI();
+    renderFloorZonesList();
     rebuildFullScene();
 
     window.addEventListener('resize', onWindowResize);
@@ -462,8 +617,8 @@ function setupLights() {
     dirLight.shadow.mapSize.width = 2048;
     dirLight.shadow.mapSize.height = 2048;
     dirLight.shadow.camera.near = 5;
-    dirLight.shadow.camera.far = 140;
-    const d = 28;
+    dirLight.shadow.camera.far = 160;
+    const d = 42;
     dirLight.shadow.camera.left = -d;
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
@@ -471,11 +626,11 @@ function setupLights() {
     dirLight.shadow.bias = -0.0005;
     scene.add(dirLight);
 
-    const cyanLight = new THREE.PointLight(0x38bdf8, 0.75, 85);
+    const cyanLight = new THREE.PointLight(0x38bdf8, 0.75, 110);
     cyanLight.position.set(-14, 25, -10);
     scene.add(cyanLight);
 
-    const indigoLight = new THREE.PointLight(0x818cf8, 0.55, 85);
+    const indigoLight = new THREE.PointLight(0x818cf8, 0.55, 110);
     indigoLight.position.set(14, 15, 10);
     scene.add(indigoLight);
 }
@@ -511,7 +666,7 @@ function renderFloorNavigationUI() {
 }
 
 // =========================================================================
-// 4. 重建全棟樓層地板、3D 設備/空間物件與網路連線
+// 4. 重建全棟樓層地板（含左右前後擴充區域）、3D 設備/空間物件與網路連線
 // =========================================================================
 function rebuildFullScene() {
     clearThreeGroup(floorsGroup);
@@ -547,12 +702,13 @@ function clearThreeGroup(group) {
 }
 
 function buildFloorSlabs() {
-    const slabW = 30, slabD = 22;
+    const slabW = BASE_SLAB_W, slabD = BASE_SLAB_D;
 
     buildingState.floors.forEach(f => {
         if (!isFloorVisible(f.id)) return;
         const baseY = getFloorBaseY(f.id);
 
+        // 1. 主樓層地板
         const slabGeo = new THREE.BoxGeometry(slabW, 0.35, slabD);
         const slabMat = new THREE.MeshStandardMaterial({
             color: 0x0f172a,
@@ -574,10 +730,11 @@ function buildFloorSlabs() {
         hitPlane.position.set(0, baseY + 0.01, 0);
         hitPlane.userData.floorId = f.id;
         hitPlane.userData.baseY = baseY;
+        hitPlane.userData.zoneName = '';
         floorsGroup.add(hitPlane);
         floorPlanesForRaycast.push(hitPlane);
 
-        const grid = new THREE.GridHelper(30, 30, 0x1e293b, 0x151e30);
+        const grid = new THREE.GridHelper(slabW, slabW, 0x1e293b, 0x151e30);
         grid.position.set(0, baseY + 0.01, 0);
         grid.scale.set(1, 1, slabD / slabW);
         floorsGroup.add(grid);
@@ -598,6 +755,55 @@ function buildFloorSlabs() {
         const riserBox = new THREE.LineSegments(riserGeo, riserMat);
         riserBox.position.set(-11, baseY + 0.03, -7);
         floorsGroup.add(riserBox);
+
+        // 2. 渲染該樓層「左右前後」新增的擴充區域樓板
+        const floorZones = getFloorZones(f.id);
+        floorZones.forEach(z => {
+            const zSlabGeo = new THREE.BoxGeometry(z.w, 0.35, z.d);
+            const zSlabMat = new THREE.MeshStandardMaterial({
+                color: 0x0b1d2e,
+                roughness: 0.72,
+                metalness: 0.28,
+                transparent: currentFloorMode === 'ALL',
+                opacity: currentFloorMode === 'ALL' ? 0.88 : 1.0
+            });
+            const zMesh = new THREE.Mesh(zSlabGeo, zSlabMat);
+            zMesh.position.set(z.cx, baseY - 0.18, z.cz);
+            zMesh.receiveShadow = true;
+            floorsGroup.add(zMesh);
+
+            // 擴充區域可點擊放置模組與拖曳平面
+            const zHitPlane = new THREE.Mesh(
+                new THREE.PlaneGeometry(z.w, z.d),
+                new THREE.MeshBasicMaterial({ visible: false })
+            );
+            zHitPlane.rotation.x = -Math.PI / 2;
+            zHitPlane.position.set(z.cx, baseY + 0.01, z.cz);
+            zHitPlane.userData.floorId = f.id;
+            zHitPlane.userData.baseY = baseY;
+            zHitPlane.userData.zoneName = z.name;
+            floorsGroup.add(zHitPlane);
+            floorPlanesForRaycast.push(zHitPlane);
+
+            // 擴充區域網格
+            const zGridSize = Math.max(z.w, z.d);
+            const zGrid = new THREE.GridHelper(zGridSize, Math.round(zGridSize), 0x134e4a, 0x0f293a);
+            zGrid.position.set(z.cx, baseY + 0.012, z.cz);
+            zGrid.scale.set(z.w / zGridSize, 1, z.d / zGridSize);
+            floorsGroup.add(zGrid);
+
+            // 擴充區域外框線 (翡翠綠邊框區分擴建區)
+            const zEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(z.w, 0.36, z.d));
+            const zBorder = new THREE.LineSegments(zEdges, new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.75 }));
+            zBorder.position.set(z.cx, baseY - 0.18, z.cz);
+            floorsGroup.add(zBorder);
+
+            // 擴充區域名稱立牌
+            const zSign = createFloorBannerMesh(z.name, 0x10b981);
+            zSign.scale.set(0.68, 0.68, 0.68);
+            zSign.position.set(z.cx, baseY + 0.65, z.cz + z.d / 2 - 0.4);
+            floorsGroup.add(zSign);
+        });
     });
 
     if (currentFloorMode === 'ALL') {
@@ -1171,6 +1377,7 @@ function setFloorMode(mode) {
     }
 
     renderFloorNavigationUI();
+    renderFloorZonesList();
 
     const badge = document.getElementById('active-floor-badge');
     const fMeta = getFloorMeta(mode);
@@ -1268,7 +1475,7 @@ function cancelPlacingModule() {
     }
 }
 
-function placeNewModuleAt(floorId, x, z) {
+function placeNewModuleAt(floorId, x, z, customZoneName = '') {
     const selectedPorts = Number(document.getElementById('default-switch-ports')?.value) || 24;
     const metaMap = {
         rack:         { kind: 'device', name: '新增機櫃 Rack',   deviceType: '42U 標準網路機櫃', ip: '10.3.10.99', vlan: 'VLAN 1' },
@@ -1297,7 +1504,7 @@ function placeNewModuleAt(floorId, x, z) {
         floor: floorId,
         name: `${fMeta.shortName}-${info.name}`,
         assetId: `AST-${floorId}-${Math.floor(100 + Math.random() * 900)}`,
-        zone: `${fMeta.shortName} 自訂配置區`,
+        zone: customZoneName || `${fMeta.shortName} 自訂配置區`,
         deviceType: info.deviceType || '',
         portCount: info.portCount || undefined,
         inUse: info.inUse !== undefined ? info.inUse : undefined,
@@ -1395,7 +1602,7 @@ function onPointerDown(event) {
         const floorHits = raycaster.intersectObjects(floorPlanesForRaycast);
         if (floorHits.length > 0) {
             const hit = floorHits[0];
-            placeNewModuleAt(hit.object.userData.floorId, hit.point.x, hit.point.z);
+            placeNewModuleAt(hit.object.userData.floorId, hit.point.x, hit.point.z, hit.object.userData.zoneName || '');
         }
         return;
     }
@@ -1406,16 +1613,16 @@ function onPointerDown(event) {
             const hitItemId = itemHits[0].object.userData.itemId;
             if (hitItemId && hitItemId === selectedItemId) {
                 const entry = objectEntryMap[hitItemId];
-                const floorPlane = floorPlanesForRaycast.find(p => p.userData.floorId === entry.item.floor);
-                if (floorPlane) {
-                    const planeHit = raycaster.intersectObject(floorPlane);
-                    if (planeHit.length > 0) {
+                const floorPlanes = floorPlanesForRaycast.filter(p => p.userData.floorId === entry.item.floor);
+                if (floorPlanes.length > 0) {
+                    const planeHits = raycaster.intersectObjects(floorPlanes);
+                    if (planeHits.length > 0) {
                         isDraggingItem = true;
                         dragTargetId = hitItemId;
                         dragOffset.set(
-                            entry.item.pos.x - planeHit[0].point.x,
+                            entry.item.pos.x - planeHits[0].point.x,
                             0,
-                            entry.item.pos.z - planeHit[0].point.z
+                            entry.item.pos.z - planeHits[0].point.z
                         );
                         controls.enabled = false;
                         renderer.domElement.style.cursor = 'move';
@@ -1441,17 +1648,22 @@ function onPointerMove(event) {
 
     if (isDraggingItem && dragTargetId) {
         const entry = objectEntryMap[dragTargetId];
-        const floorPlane = floorPlanesForRaycast.find(p => p.userData.floorId === entry.item.floor);
-        if (floorPlane) {
-            const hits = raycaster.intersectObject(floorPlane);
+        const floorPlanes = floorPlanesForRaycast.filter(p => p.userData.floorId === entry.item.floor);
+        if (floorPlanes.length > 0) {
+            const hits = raycaster.intersectObjects(floorPlanes);
             if (hits.length > 0) {
+                const bounds = getFloorWalkableBounds(entry.item.floor);
                 const rawX = hits[0].point.x + dragOffset.x;
                 const rawZ = hits[0].point.z + dragOffset.z;
-                const clampedX = Math.max(-13.5, Math.min(13.5, Math.round(rawX * 2) / 2));
-                const clampedZ = Math.max(-9.5, Math.min(9.5, Math.round(rawZ * 2) / 2));
+                const clampedX = Math.max(bounds.minX, Math.min(bounds.maxX, Math.round(rawX * 2) / 2));
+                const clampedZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, Math.round(rawZ * 2) / 2));
 
                 entry.item.pos.x = clampedX;
                 entry.item.pos.z = clampedZ;
+
+                if (hits[0].object.userData.zoneName) {
+                    entry.item.zone = hits[0].object.userData.zoneName;
+                }
 
                 const baseY = getFloorBaseY(entry.item.floor);
                 const localY = entry.item.category === 'ap' ? 3.1 : 0;
@@ -1475,6 +1687,7 @@ function onPointerUp(event) {
         renderer.domElement.style.cursor = 'grab';
         persistState();
         rebuildFullScene();
+        if (selectedItemId) selectItem(selectedItemId);
         return;
     }
 
@@ -1781,6 +1994,7 @@ function saveFloorNames() {
     });
     persistState();
     renderFloorNavigationUI();
+    renderFloorZonesList();
     const badge = document.getElementById('active-floor-badge');
     if (badge && currentFloorMode !== 'ALL') {
         badge.textContent = `編輯樓層：${getFloorMeta(currentFloorMode).shortName}`;
@@ -2195,7 +2409,7 @@ function exportJSON() {
     const exportPayload = {
         company: '鼎顓電子',
         exportedAt: new Date().toISOString(),
-        version: '4.0-B1-5F',
+        version: '4.1-B1-5F-Zones',
         ...buildingState
     };
     const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
@@ -2222,6 +2436,7 @@ function importJSON(event) {
             parsed.items.forEach(item => ensureSwitchPorts(item));
             buildingState = {
                 floors: Array.isArray(parsed.floors) ? parsed.floors : JSON.parse(JSON.stringify(DEFAULT_FLOOR_CONFIG)),
+                floorZones: Array.isArray(parsed.floorZones) ? parsed.floorZones : [],
                 items: parsed.items,
                 links: parsed.links,
                 bookings: Array.isArray(parsed.bookings) ? parsed.bookings : []
@@ -2229,6 +2444,7 @@ function importJSON(event) {
             persistState();
             closeDetailPanel();
             renderFloorNavigationUI();
+            renderFloorZonesList();
             rebuildFullScene();
             showToast(`成功匯入還原 ${parsed.items.length} 筆設備與空間資料！`);
         } catch (err) {
@@ -2245,6 +2461,7 @@ function resetDefaultData() {
     persistState();
     closeDetailPanel();
     renderFloorNavigationUI();
+    renderFloorZonesList();
     rebuildFullScene();
     showToast('已重置為鼎顓電子 B1 至 5F 預設網路配置');
 }
