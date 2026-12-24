@@ -2,7 +2,13 @@
 <html lang="zh-Hant">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="鼎顓網架">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="./icon-192.png">
     <title>鼎顓電子</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -19,6 +25,17 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
     <!-- 自訂樣式表 -->
     <link rel="stylesheet" href="style.css">
+    <style>
+        body {
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        .panel-collapsed {
+            transform: translateX(-120%) !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+    </style>
 </head>
 <body>
 
@@ -73,20 +90,23 @@
     <!-- ========================================== -->
     <!-- 頂部導覽列：品牌標題、搜尋列、樓層切換、視角控制 -->
     <!-- ========================================== -->
-    <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <!-- 品牌與全域搜尋 -->
-        <div class="glass-panel rounded-xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
-            <div class="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0">
-                <i class="fa-solid fa-building-shield text-base"></i>
+    <header class="fixed top-2 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-20 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 pointer-events-none">
+        <!-- 品牌與全域搜尋 + 手機工具箱開關 -->
+        <div class="glass-panel rounded-xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2 sm:gap-3 pointer-events-auto max-w-full">
+            <button type="button" onclick="toggleLeftToolbox()" class="md:hidden w-8 h-8 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-white flex items-center justify-center shrink-0" title="展開/收合工具箱">
+                <i class="fa-solid fa-sliders text-xs"></i>
+            </button>
+            <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400 shrink-0">
+                <i class="fa-solid fa-building-shield text-sm sm:text-base"></i>
             </div>
-            <div>
-                <h1 class="text-base font-bold text-white tracking-wider">鼎顓電子</h1>
+            <div class="shrink-0">
+                <h1 class="text-sm sm:text-base font-bold text-white tracking-wider whitespace-nowrap">鼎顓電子</h1>
             </div>
 
             <!-- 全域搜尋與篩選框 -->
-            <div class="relative w-44 sm:w-56">
+            <div class="relative w-32 sm:w-56">
                 <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                <input type="text" id="global-search-input" oninput="handleSearchInput(this.value)" onfocus="handleSearchInput(this.value)" placeholder="搜尋 IP / 設備名稱 / 部門 / 樓層..." class="w-full bg-slate-900/90 border border-slate-700 focus:border-sky-400 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none">
+                <input type="text" id="global-search-input" oninput="handleSearchInput(this.value)" onfocus="handleSearchInput(this.value)" placeholder="搜尋 IP / 設備名稱 / 部門 / 樓層..." class="w-full bg-slate-900/90 border border-slate-700 focus:border-sky-400 rounded-lg pl-7 sm:pl-8 pr-7 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none">
                 <button id="btn-clear-search" onclick="clearSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
@@ -96,45 +116,45 @@
 
         <!-- 樓層切換器 (B1 ~ 5F + 全棟透視 + 自訂樓層命名) -->
         <div class="glass-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto overflow-x-auto max-w-full">
-            <button onclick="setFloorMode('ALL')" id="floor-btn-ALL" class="floor-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-indigo-600 text-white shadow">
+            <button onclick="setFloorMode('ALL')" id="floor-btn-ALL" class="floor-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-indigo-600 text-white shadow shrink-0">
                 <i class="fa-solid fa-layer-group"></i><span>全棟透視</span>
             </button>
-            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
-            <div id="floor-nav-buttons" class="flex items-center gap-1"></div>
-            <button onclick="openFloorRenameModal()" class="ml-1 px-2 py-1.5 rounded-lg text-xs font-medium text-amber-300 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1" title="自訂樓層名稱">
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5 shrink-0"></div>
+            <div id="floor-nav-buttons" class="flex items-center gap-1 shrink-0"></div>
+            <button onclick="openFloorRenameModal()" class="ml-1 px-2 py-1.5 rounded-lg text-xs font-medium text-amber-300 bg-slate-800/90 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1 shrink-0" title="自訂樓層名稱">
                 <i class="fa-solid fa-pen-to-square"></i><span class="hidden xl:inline">樓層命名</span>
             </button>
         </div>
 
         <!-- IT 舉手回報中心、會議室預約、視角、資料備份與登出操作 -->
-        <div class="glass-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto">
-            <button onclick="openSupportTicketsModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/90 hover:bg-rose-500 text-white transition flex items-center gap-1.5 shadow" title="查看桌電使用者舉手回報與問題點">
+        <div class="glass-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto overflow-x-auto max-w-full">
+            <button onclick="openSupportTicketsModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/90 hover:bg-rose-500 text-white transition flex items-center gap-1.5 shadow shrink-0" title="查看桌電使用者舉手回報與問題點">
                 <i class="fa-solid fa-hand"></i>
                 <span>IT 回報</span>
                 <span id="it-ticket-count-badge" class="px-1.5 py-0.2 rounded-full bg-white text-rose-700 font-extrabold text-[10px]">0</span>
             </button>
-            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
-            <button onclick="openMeetingModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 shadow" title="會議室線上開放預約登記">
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5 shrink-0"></div>
+            <button onclick="openMeetingModal()" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-500 text-white transition flex items-center gap-1.5 shadow shrink-0" title="會議室線上開放預約登記">
                 <span class="w-2 h-2 rounded-full bg-lime-300 animate-pulse"></span>
                 <span>會議室預約</span>
             </button>
-            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
-            <button onclick="setCameraView('isometric')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 transition flex items-center gap-1" title="等角重置">
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5 shrink-0"></div>
+            <button onclick="setCameraView('isometric')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 transition flex items-center gap-1 shrink-0" title="等角重置">
                 <i class="fa-solid fa-cube text-sky-400"></i><span class="hidden md:inline">等角</span>
             </button>
-            <button onclick="setCameraView('top')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 transition flex items-center gap-1" title="平面俯視角">
+            <button onclick="setCameraView('top')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 transition flex items-center gap-1 shrink-0" title="平面俯視角">
                 <i class="fa-solid fa-border-all text-sky-400"></i><span class="hidden md:inline">俯視</span>
             </button>
-            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
-            <button onclick="exportJSON()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition flex items-center gap-1" title="匯出 JSON 備份">
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5 shrink-0"></div>
+            <button onclick="exportJSON()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 transition flex items-center gap-1 shrink-0" title="匯出 JSON 備份">
                 <i class="fa-solid fa-download"></i><span class="hidden lg:inline">匯出</span>
             </button>
-            <button onclick="document.getElementById('import-json-input').click()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-1" title="匯入 JSON 還原">
+            <button onclick="document.getElementById('import-json-input').click()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-1 shrink-0" title="匯入 JSON 還原">
                 <i class="fa-solid fa-upload"></i><span class="hidden lg:inline">匯入</span>
             </button>
             <input type="file" id="import-json-input" accept=".json" class="hidden" onchange="importJSON(event)">
-            <div class="h-4 w-[1px] bg-slate-700 mx-0.5"></div>
-            <button onclick="handleSystemLogout()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition flex items-center gap-1" title="登出系統">
+            <div class="h-4 w-[1px] bg-slate-700 mx-0.5 shrink-0"></div>
+            <button onclick="handleSystemLogout()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition flex items-center gap-1 shrink-0" title="登出系統">
                 <i class="fa-solid fa-right-from-bracket"></i><span class="hidden lg:inline">登出</span>
             </button>
         </div>
@@ -143,13 +163,18 @@
     <!-- ========================================== -->
     <!-- 左側面板：模組配置工具箱、連線模式、樓層區域擴充、圖層控制 -->
     <!-- ========================================== -->
-    <aside class="fixed left-3 top-20 bottom-11 z-20 w-64 max-w-[calc(100vw-1.5rem)] flex flex-col gap-2.5 pointer-events-none">
+    <aside id="left-toolbox-panel" class="fixed left-3 top-28 md:top-20 bottom-11 z-20 w-64 max-w-[calc(100vw-1.5rem)] flex flex-col gap-2.5 pointer-events-none transition-all duration-300 panel-collapsed md:transform-none md:opacity-100 md:pointer-events-auto">
         <div class="glass-panel rounded-xl p-3.5 pointer-events-auto overflow-y-auto flex-1">
             <div class="flex items-center justify-between mb-2">
                 <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                     <i class="fa-solid fa-toolbox text-sky-400"></i> 模組配置工具箱
                 </h2>
-                <span id="active-floor-badge" class="px-2 py-0.5 text-[10px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 rounded">全棟模式</span>
+                <div class="flex items-center gap-1.5">
+                    <span id="active-floor-badge" class="px-2 py-0.5 text-[10px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 rounded">全棟模式</span>
+                    <button type="button" onclick="toggleLeftToolbox(false)" class="md:hidden text-slate-400 hover:text-white p-1" title="收合">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
             </div>
 
             <!-- 操作模式切換：選取/拖曳 vs 連線編輯 -->
@@ -325,7 +350,7 @@
     <!-- ========================================== -->
     <!-- 右側面板：設備與空間模組詳細資料 CRUD 編輯器 -->
     <!-- ========================================== -->
-    <aside id="device-detail-panel" class="fixed right-3 top-20 bottom-11 z-20 w-80 sm:w-88 max-w-[calc(100vw-1.5rem)] glass-panel rounded-xl p-4 transition-all duration-300 translate-x-[120%] opacity-0 pointer-events-auto flex flex-col">
+    <aside id="device-detail-panel" class="fixed right-3 top-28 md:top-20 bottom-11 z-20 w-80 sm:w-88 max-w-[calc(100vw-1.5rem)] glass-panel rounded-xl p-4 transition-all duration-300 translate-x-[120%] opacity-0 pointer-events-auto flex flex-col">
         <!-- 面板標頭 -->
         <div class="flex items-center justify-between pb-2.5 border-b border-slate-700/80 shrink-0">
             <div class="flex items-center gap-2.5">
@@ -740,5 +765,29 @@
 
     <!-- 主程式邏輯 (加上版本參數強制清除瀏覽器舊快取) -->
     <script src="app.js?v=7"></script>
+
+    <!-- PWA Service Worker 註冊與手機工具箱開關 -->
+    <script>
+        function toggleLeftToolbox(forceState) {
+            const panel = document.getElementById('left-toolbox-panel');
+            if (!panel) return;
+            if (typeof forceState === 'boolean') {
+                panel.classList.toggle('panel-collapsed', !forceState);
+            } else {
+                panel.classList.toggle('panel-collapsed');
+            }
+        }
+
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+        }
+    </script>
 </body>
 </html>
+```[cite: 14]
+
+### 驗證提醒
+* 部署完成後，在手機開啟 `[https://lyonit-cloud.github.io/NetworkStructure/](https://lyonit-cloud.github.io/NetworkStructure/)`，確認左側工具箱預設收合、左上角開關可展開／收合，且所有原有表單與彈窗皆正常[cite: 12, 14]。
+* 同目錄仍須保留先前建立的 `manifest.json`、`sw.js`、`icon-192.png` 與 `icon-512.png`[cite: 12, 14]。
